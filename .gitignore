@@ -1,7 +1,6 @@
 .idea
 # .vscode
 .DS_Store
-pnpm-lock.yaml
 node_modules
 dev
 dist
@@ -11,3 +10,6 @@ tmp
 /tmp/
 /docs/superpowers/
 developer_docs/
+
+*.zip
+package.zip
