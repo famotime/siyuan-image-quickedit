@@ -105,6 +105,13 @@ test("mergeSettings fills missing super block merge options with defaults", () =
   });
 });
 
+test("mergeSettings defaults superBlockMergeBackupEnabled to false and preserves explicit value", () => {
+  expect(DEFAULT_SETTINGS.superBlockMergeBackupEnabled).toBe(false);
+  expect(mergeSettings({}).superBlockMergeBackupEnabled).toBe(false);
+  expect(mergeSettings({ superBlockMergeBackupEnabled: true }).superBlockMergeBackupEnabled).toBe(true);
+  expect(mergeSettings({ superBlockMergeBackupEnabled: false }).superBlockMergeBackupEnabled).toBe(false);
+});
+
 test("getEnabledCommandIds keeps PRD command order and filters disabled items", () => {
   const enabled = getEnabledCommandIds({
     "convert-webp": true,

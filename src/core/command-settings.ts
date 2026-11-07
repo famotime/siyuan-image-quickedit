@@ -60,6 +60,7 @@ export interface PluginSettings {
   showImageInfoNotification: boolean;
   compressionStrategy: CompressionStrategy;
   superBlockMergeOptions: SuperBlockMergeOptions;
+  superBlockMergeBackupEnabled: boolean;
   documentBatchSkipOptions: DocumentBatchSkipOptions;
 }
 
@@ -110,6 +111,7 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   showImageInfoNotification: false,
   compressionStrategy: "comprehensive",
   superBlockMergeOptions: { ...DEFAULT_SUPER_BLOCK_MERGE_OPTIONS },
+  superBlockMergeBackupEnabled: false,
   documentBatchSkipOptions: { ...DEFAULT_DOCUMENT_BATCH_SKIP_OPTIONS },
 };
 
@@ -154,6 +156,8 @@ export function mergeSettings(settings?: LegacyPluginSettings | null): PluginSet
       ),
       cropToSameHeight: superBlockMergeOptions?.cropToSameHeight ?? DEFAULT_SUPER_BLOCK_MERGE_OPTIONS.cropToSameHeight,
     },
+    superBlockMergeBackupEnabled:
+      settings?.superBlockMergeBackupEnabled ?? DEFAULT_SETTINGS.superBlockMergeBackupEnabled,
     documentBatchSkipOptions: {
       enabled: documentBatchSkipOptions?.enabled ?? DEFAULT_DOCUMENT_BATCH_SKIP_OPTIONS.enabled,
       minSizeKb: normalizeNonNegativeInteger(

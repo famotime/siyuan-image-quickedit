@@ -57,6 +57,19 @@ export async function updateMarkdownBlock(blockId: string, markdown: string): Pr
   });
 }
 
+export async function deleteBlockById(blockId: string): Promise<void> {
+  await requestApi("/api/block/deleteBlock", {
+    id: blockId,
+  });
+}
+
+export async function moveBlockById(blockId: string, parentID: string): Promise<void> {
+  await requestApi("/api/block/moveBlock", {
+    id: blockId,
+    parentID,
+  });
+}
+
 export async function updateDomBlock(blockId: string, html: string): Promise<void> {
   await requestApi("/api/block/updateBlock", {
     data: html,
@@ -85,7 +98,7 @@ export async function getBlockById(blockId: string): Promise<Pick<Block, "id" | 
   return rows[0] ?? null;
 }
 
-function escapeSqlValue(value: string): string {
+export function escapeSqlValue(value: string): string {
   return value.replaceAll("'", "''");
 }
 

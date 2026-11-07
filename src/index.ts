@@ -84,6 +84,7 @@ import {
 } from "@/services/local-editor.ts";
 import { loadDocumentEmbeddedAssetBytes } from "@/services/document-asset-stats.ts";
 import { notifyImageInfo } from "@/services/image-info-notification.ts";
+import { backupAndReplaceSuperBlock } from "@/services/superblock-backup.ts";
 import PluginInfo from "@/../plugin.json";
 
 const SETTINGS_STORAGE = "settings.json";
@@ -802,7 +803,28 @@ export default class SiyuanImageQuickEditPlugin extends Plugin {
 
     row3.append(cropDesc, cropSwitch);
 
-    panel.append(row1, row2, row3);
+    // 第四行：合并后备份替换开关（默认关闭）
+    const row4 = document.createElement("label");
+    row4.className = "image-quickedit-crop-option image-quickedit-setting-option";
+
+    const backupDesc = document.createElement("span");
+    backupDesc.className = "image-quickedit-crop-desc";
+    backupDesc.textContent = "合并后备份原超级块到子文档";
+    backupDesc.title = "开启后：合并图替换原超级块，原超级块（含图片）先完整备份为当前文档下的新子文档";
+
+    const backupSwitch = document.createElement("input");
+    backupSwitch.className = "b3-switch fn__flex-center";
+    backupSwitch.type = "checkbox";
+    backupSwitch.checked = this.settings.superBlockMergeBackupEnabled;
+    backupSwitch.addEventListener("change", () => {
+      this.persistSettings({
+        superBlockMergeBackupEnabled: backupSwitch.checked,
+      });
+    });
+
+    row4.append(backupDesc, backupSwitch);
+
+    panel.append(row1, row2, row3, row4);
     return panel;
   }
 
@@ -1744,6 +1766,26 @@ export default class SiyuanImageQuickEditPlugin extends Plugin {
       const assetPath = await uploadAsset(new File([merged.output.blob], merged.fileName, {
         type: "image/webp",
       }));
+
+      if (this.settings.superBlockMergeBackupEnabled) {
+        this.reportProgress("图片合并：正在备份原超级块");
+        const result = await backupAndReplaceSuperBlock({
+          superBlockId,
+          mergedMarkdown: `![图片合并](${assetPath})`,
+        });
+
+        if (result.moveFailed) {
+          showMessage(
+            `图片合并完成，但移动原超级块到备份文档失败，原超级块已保留在本文档（空备份文档「${result.backup.backupDocTitle}」可手动删除或重试）。`,
+            7000,
+            "error",
+          );
+          return;
+        }
+
+        showMessage(`图片合并完成，原超级块已备份至「${result.backup.backupDocTitle}」。`, 6000, "info");
+        return;
+      }
 
       this.reportProgress("图片合并：正在插入结果块");
       await insertMarkdownAfterBlock(superBlockId, `![图片合并](${assetPath})`);
