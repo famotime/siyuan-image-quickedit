@@ -880,30 +880,90 @@ export async function mergeBitmapsHorizontallyTopAligned(
     ...options,
   };
 
-  const items = bitmaps.map((item) => {
-    if ("bitmap" in item && item.bitmap) {
-      const bitmap = item.bitmap;
-      const targetWidth = item.targetWidth;
-      const hasTargetWidth = Boolean(targetWidth && targetWidth > 0 && targetWidth !== bitmap.width);
-      const renderWidth = hasTargetWidth ? (targetWidth as number) : bitmap.width;
-      const renderHeight = hasTargetWidth
-        ? Math.round(bitmap.height * ((targetWidth as number) / bitmap.width))
-        : bitmap.height;
+  if (bitmaps.length === 0) {
+    return {
+      blob: new Blob([], { type: "image/webp" }),
+      height: 0,
+      width: 0,
+    };
+  }
 
+  const normalizedInputs = bitmaps.map((item) => {
+    if ("bitmap" in item && item.bitmap) {
       return {
-        bitmap,
-        renderHeight,
-        renderWidth,
+        bitmap: item.bitmap,
+        targetWidth: item.targetWidth && item.targetWidth > 0 ? item.targetWidth : undefined,
       };
     }
 
     const bitmap = item as ImageBitmap;
     return {
       bitmap,
-      renderHeight: bitmap.height,
-      renderWidth: bitmap.width,
+      targetWidth: undefined,
     };
   });
+
+  const hasAnyTargetWidth = normalizedInputs.some(item => Boolean(item.targetWidth));
+
+  let items: { bitmap: ImageBitmap; renderHeight: number; renderWidth: number }[];
+
+  if (normalizedInputs.length === 1 || !hasAnyTargetWidth) {
+    items = normalizedInputs.map(({ bitmap }) => ({
+      bitmap,
+      renderHeight: bitmap.height,
+      renderWidth: bitmap.width,
+    }));
+  } else {
+    // 存在排版宽度设定：
+    // 每张图片的参考排版宽度 layoutWidth：有 targetWidth 则使用，否则使用原图物理宽度。
+    // 为了防止将高清原图压缩为 CSS 像素尺寸导致模糊，计算保持原图高分辨率的缩放因子 scale：
+    // scale = max_{i} (bitmap.width / layoutWidth_i, 1)
+    // 保证渲染宽度不低于原图物理宽度（renderWidth >= bitmap.width），
+    // 同时严格保持各图片之间的相对排版宽度比例。
+    const scale = Math.max(
+      1,
+      ...normalizedInputs.map(({ bitmap, targetWidth }) => {
+        const layoutWidth = targetWidth ?? bitmap.width;
+        return bitmap.width / layoutWidth;
+      }),
+    );
+
+    items = normalizedInputs.map(({ bitmap, targetWidth }) => {
+      const layoutWidth = targetWidth ?? bitmap.width;
+      const renderWidth = Math.max(1, Math.round(layoutWidth * scale));
+      const renderHeight = Math.max(
+        1,
+        Math.round(bitmap.height * (renderWidth / bitmap.width)),
+      );
+
+      return {
+        bitmap,
+        renderHeight,
+        renderWidth,
+      };
+    });
+  }
+
+  const MAX_CANVAS_DIMENSION = 16384;
+  const rawTotalWidth = items.reduce((total, item, index) => {
+    return total
+      + item.renderWidth
+      + resolvedOptions.borderWidthPx * 2
+      + (index > 0 ? resolvedOptions.gapPx : 0);
+  }, 0);
+  const rawMaxHeight = items.reduce((max, item) => {
+    return Math.max(max, item.renderHeight + resolvedOptions.borderWidthPx * 2);
+  }, 0);
+  const maxDim = Math.max(rawTotalWidth, rawMaxHeight);
+
+  if (maxDim > MAX_CANVAS_DIMENSION) {
+    const downscale = MAX_CANVAS_DIMENSION / maxDim;
+    items = items.map(item => ({
+      bitmap: item.bitmap,
+      renderWidth: Math.max(1, Math.round(item.renderWidth * downscale)),
+      renderHeight: Math.max(1, Math.round(item.renderHeight * downscale)),
+    }));
+  }
 
   const width = items.reduce((total, item, index) => {
     return total
@@ -927,6 +987,9 @@ export async function mergeBitmapsHorizontallyTopAligned(
   if (!context) {
     throw new Error("无法创建图片处理画布。");
   }
+
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = "high";
 
   let offsetX = 0;
   for (const item of items) {
@@ -1001,7 +1064,7 @@ export async function mergeSuperBlockImages(
       bitmaps.push(bitmap);
       items.push({
         bitmap,
-        targetWidth: target.targetWidth,
+        targetWidth: target.targetWidth || (target.displayWidth > 0 && target.displayWidth !== bitmap.width ? target.displayWidth : undefined),
       });
     }
 

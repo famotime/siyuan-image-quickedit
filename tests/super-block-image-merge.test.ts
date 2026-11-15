@@ -208,10 +208,10 @@ test("parseExplicitWidthPx correctly extracts width from wrapper span or img sty
   expect(parseExplicitWidthPx(img2)).toBe(350);
 });
 
-test("mergeBitmapsHorizontallyTopAligned resizes images with targetWidth proportionally", async () => {
-  // 原图 1000x500 (2:1)，设定宽度 200 => 渲染 200x100
+test("mergeBitmapsHorizontallyTopAligned resizes images with targetWidth proportionally while preserving high resolution", async () => {
+  // 原图 1000x500 (2:1)，设定排版宽度 200 => 缩放比 scale=5 => 渲染 1000x500 (保留原图高分辨率)
   const firstBitmap = { height: 500, width: 1000 } as ImageBitmap;
-  // 原图 400x400 (1:1)，无设定宽度 => 渲染 400x400
+  // 原图 400x400 (1:1)，无设定宽度 => 相对比例渲染 2000x2000
   const secondBitmap = { height: 400, width: 400 } as ImageBitmap;
 
   const drawImage = vi.fn();
@@ -241,14 +241,55 @@ test("mergeBitmapsHorizontallyTopAligned resizes images with targetWidth proport
     },
   );
 
-  // 第一张渲染为 200x100，第二张 400x400
-  // minHeight = min(100, 400) = 100
-  // 总宽度 = 200 + 10 + 400 = 610
-  expect(result.width).toBe(610);
-  expect(result.height).toBe(100);
+  // 第一张渲染为 1000x500，第二张 2000x2000
+  // minHeight = min(500, 2000) = 500
+  // 总宽度 = 1000 + 10 + 2000 = 3010
+  expect(result.width).toBe(3010);
+  expect(result.height).toBe(500);
 
-  // 第一张图片完整绘制在 (0, 0, 200, 100)
-  expect(drawImage).toHaveBeenNthCalledWith(1, firstBitmap, 0, 0, 1000, 500, 0, 0, 200, 100);
-  // 第二张图片原高度 400，在 minHeight=100 时需要截取源图高 100*(400/400)=100，即 (0, 0, 400, 100) 绘制到 (210, 0, 400, 100)
-  expect(drawImage).toHaveBeenNthCalledWith(2, secondBitmap, 0, 0, 400, 100, 210, 0, 400, 100);
+  // 第一张图片完整绘制在 (0, 0, 1000, 500)
+  expect(drawImage).toHaveBeenNthCalledWith(1, firstBitmap, 0, 0, 1000, 500, 0, 0, 1000, 500);
+  // 第二张图片原高度 400，在 minHeight=500 时需要截取源图高 500*(400/2000)=100，即 (0, 0, 400, 100) 绘制到 (1010, 0, 2000, 500)
+  expect(drawImage).toHaveBeenNthCalledWith(2, secondBitmap, 0, 0, 400, 100, 1010, 0, 2000, 500);
+});
+
+test("mergeBitmapsHorizontallyTopAligned preserves full native resolution when images have equal CSS targetWidth", async () => {
+  // 两张 1920x1080 的高清原图在思源笔记横排超级块中显示为 350px 宽
+  const firstBitmap = { height: 1080, width: 1920 } as ImageBitmap;
+  const secondBitmap = { height: 1080, width: 1920 } as ImageBitmap;
+
+  const drawImage = vi.fn();
+  const fillRect = vi.fn();
+  const toBlob = vi.fn((callback: BlobCallback) => callback(new Blob(["merged"], { type: "image/webp" })));
+  const context = { drawImage, fillRect, fillStyle: "" };
+  const getContext = vi.fn(() => context);
+  const originalCreateElement = document.createElement.bind(document);
+
+  vi.spyOn(document, "createElement").mockImplementation(((tagName: string) => {
+    if (tagName === "canvas") {
+      return { height: 0, width: 0, getContext, toBlob } as unknown as HTMLCanvasElement;
+    }
+    return originalCreateElement(tagName);
+  }) as typeof document.createElement);
+
+  const result = await mergeBitmapsHorizontallyTopAligned(
+    [
+      { bitmap: firstBitmap, targetWidth: 350 },
+      { bitmap: secondBitmap, targetWidth: 350 },
+    ],
+    {
+      borderColor: "#000000",
+      borderWidthPx: 0,
+      cropToSameHeight: false,
+      gapPx: 8,
+    },
+  );
+
+  // 绝不能降采样为 350x197！必须保留两张原图各 1920x1080 的原始物理高清分辨率
+  // 总宽度 = 1920 + 8 + 1920 = 3848
+  expect(result.width).toBe(3848);
+  expect(result.height).toBe(1080);
+
+  expect(drawImage).toHaveBeenNthCalledWith(1, firstBitmap, 0, 0, 1920, 1080, 0, 0, 1920, 1080);
+  expect(drawImage).toHaveBeenNthCalledWith(2, secondBitmap, 0, 0, 1920, 1080, 1928, 0, 1920, 1080);
 });
