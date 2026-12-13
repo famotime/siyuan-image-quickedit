@@ -1,11 +1,19 @@
 // @vitest-environment jsdom
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import {
   addBorderToImageTarget,
   buildCompressionScaleSteps,
+  collectImageTargets,
   collectImageTargetsByDocId,
+  collectSuperBlockImageTargets,
   prepareProcessedImage,
 } from "../src/services/image-workflow.ts";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  document.body.innerHTML = "";
+});
 
 vi.mock("../src/services/kernel-query.ts", () => ({
   getDocBlockMarkdowns: vi.fn(async (docId: string) => {
@@ -141,3 +149,83 @@ test("addBorderToImageTarget returns skipped result when image meets skip condit
   expect("skipped" in result && result.skipped).toBe(true);
   expect(result.commandLabel).toBe("添加图像边框");
 });
+
+test("collectImageTargets and collectSuperBlockImageTargets deduplicate repeated blockId+src pairs", () => {
+  const container = document.createElement("div");
+  container.innerHTML = `
+    <div data-node-id="b-1">
+      <img src="/assets/dup.png">
+      <img src="/assets/dup.png">
+      <img src="data:image/png;base64,abc">
+      <img src="/assets/vector.svg">
+    </div>
+    <div data-node-id="b-2"><img src="/assets/two.png"></div>
+  `;
+
+  const docTargets = collectImageTargets({ contentElement: container, element: container } as any);
+  const superTargets = collectSuperBlockImageTargets(container);
+
+  expect(docTargets.map(t => `${t.blockId}|${t.src}`)).toEqual(["b-1|/assets/dup.png", "b-2|/assets/two.png"]);
+  expect(superTargets.map(t => `${t.blockId}|${t.src}`)).toEqual(["b-1|/assets/dup.png", "b-2|/assets/two.png"]);
+});
+
+test("prepareProcessedImage searches binary quality bounds for resolution-first and color-first strategies", async () => {
+  const fakeBlob = new Blob([new Uint8Array(1000)], { type: "image/png" });
+  vi.stubGlobal("fetch", vi.fn(async () => ({
+    ok: true,
+    blob: async () => fakeBlob,
+  })));
+  vi.stubGlobal("createImageBitmap", vi.fn(async () => ({
+    width: 400,
+    height: 300,
+    close: vi.fn(),
+  })));
+
+  const originalCreateElement = document.createElement.bind(document);
+  vi.spyOn(document, "createElement").mockImplementation(((tagName: string) => {
+    if (tagName === "canvas") {
+      const canvas = {
+        width: 0,
+        height: 0,
+        getContext: () => ({
+          drawImage: vi.fn(),
+          getImageData: (_x: number, _y: number, w: number, h: number) => ({
+            data: new Uint8ClampedArray(Math.max(1, w * h * 4)),
+          }),
+          putImageData: vi.fn(),
+        }),
+        toBlob: (cb: BlobCallback, _mime?: string, quality = 0.8) => {
+          // 尺寸越小、质量越低、模拟输出字节越小
+          const areaFactor = Math.max(0.1, (canvas.width * canvas.height) / (400 * 300));
+          const bytes = Math.max(50, Math.round(900 * areaFactor * quality));
+          cb(new Blob([new Uint8Array(bytes)], { type: "image/webp" }));
+        },
+      };
+      return canvas as unknown as HTMLCanvasElement;
+    }
+    return originalCreateElement(tagName);
+  }) as typeof document.createElement);
+
+  const resFirst = await prepareProcessedImage(
+    { alt: "demo", blockId: "b-1", displayHeight: 300, displayWidth: 400, src: "/assets/big.png" },
+    "compress-50",
+    "resolution-first",
+  );
+  expect("skipped" in resFirst).toBe(false);
+  if (!("skipped" in resFirst)) {
+    expect(resFirst.output.bytes).toBeLessThanOrEqual(500);
+    expect(resFirst.output.format).toBe("webp");
+  }
+
+  const colorFirst = await prepareProcessedImage(
+    { alt: "demo", blockId: "b-2", displayHeight: 300, displayWidth: 400, src: "/assets/big.png" },
+    "compress-10",
+    "color-first",
+  );
+  expect("skipped" in colorFirst).toBe(false);
+  if (!("skipped" in colorFirst)) {
+    expect(colorFirst.output.bytes).toBeLessThanOrEqual(100);
+    expect(colorFirst.output.format).toBe("webp");
+  }
+});
+

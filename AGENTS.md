@@ -2,17 +2,24 @@
 
 ## Project Structure & Module Organization
 
-`src/` contains the plugin code. Use `src/index.ts` for the SiYuan plugin lifecycle and menu registration, `src/core/` for command metadata and UI menu builders, and `src/services/` for kernel API access, image processing, local editor integration, and document asset stats. `src/i18n/` holds command labels used by `langKey`.
+`src/` contains the plugin code:
+- `src/index.ts`: SiYuan `Plugin` lifecycle entry and wiring.
+- `src/plugin/`: runtime controllers (`execution-controller.ts`, `menu-controller.ts`, `power-buttons-controller.ts`).
+- `src/ui/`: settings panel DOM builders (`settings-panel.ts`).
+- `src/core/`: pure command metadata, settings, formatters, markdown rewriting, menu item builders, PowerButtons provider, and task runner.
+- `src/services/`: kernel API access, image target/compression/merge pipeline (`image-workflow.ts` facade), local editor session & preview refresh, and document asset stats.
+- `src/i18n/` & `src/types/`: command labels and SiYuan runtime type declarations.
 
 `tests/` mirrors the runtime modules with Vitest specs such as `image-workflow.test.ts` and `plugin-lifecycle.test.ts`. `assets/` stores README/supporting images. `developer_docs/` is a local SiYuan API and plugin reference set; treat it as background documentation, not runtime code. `plugin-sample-vite-vue/` is an upstream template snapshot kept for comparison and reference; do not patch it unless you are intentionally updating the local template copy. Top-level release artifacts are `plugin.json`, `README.md`, `icon.png`, `preview.png`, and generated `package.zip`. `dist/` is build output and should not be edited manually.
 
 ## Build, Test, and Development Commands
 
-- `npm install`: install dependencies.
-- `npm run dev`: build in watch mode to the SiYuan workspace from `VITE_SIYUAN_WORKSPACE_PATH`.
-- `npm test`: run the full Vitest suite.
-- `npm test -- tests/plugin-lifecycle.test.ts`: run a single spec while iterating.
-- `npm run build`: create `dist/` and refresh `package.zip`.
+- `pnpm install`: install dependencies.
+- `pnpm run dev`: build in watch mode to the SiYuan workspace from `VITE_SIYUAN_WORKSPACE_PATH`.
+- `pnpm test`: run the full Vitest suite.
+- `pnpm exec vitest run tests/plugin-lifecycle.test.ts`: run a single spec while iterating.
+- `pnpm exec tsc --noEmit`: run TypeScript type checks.
+- `pnpm run build`: create `dist/` and refresh `package.zip`.
 
 Before a release, rebuild after changing `plugin.json`, `README.md`, screenshots, or icons.
 

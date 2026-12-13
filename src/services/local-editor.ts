@@ -76,9 +76,9 @@ export async function prepareLocalEditorEditSession(
     };
   }
 
-  const { mkdir, mkdtemp, copyFile } = await getFsPromises();
-  const { basename, join } = await getNodePath();
-  const tempRoot = options.tempDir || join((await getNodeOs()).tmpdir(), "siyuan-image-quickedit");
+  const { mkdir, mkdtemp, copyFile } = await getNodeBuiltin<typeof import("node:fs/promises")>("node:fs/promises");
+  const { basename, join } = await getNodeBuiltin<typeof import("node:path")>("node:path");
+  const tempRoot = options.tempDir || join((await getNodeBuiltin<typeof import("node:os")>("node:os")).tmpdir(), "siyuan-image-quickedit");
   await mkdir(tempRoot, { recursive: true });
 
   const tempDirPath = await mkdtemp(join(tempRoot, "edit-"));
@@ -96,7 +96,7 @@ export async function prepareLocalEditorEditSession(
 
 export async function commitLocalEditorEditSession(session: LocalEditorEditSession): Promise<void> {
   if (session.kind === "workspace-asset" && session.tempPath) {
-    const { copyFile } = await getFsPromises();
+    const { copyFile } = await getNodeBuiltin<typeof import("node:fs/promises")>("node:fs/promises");
     await copyFile(session.tempPath, session.originalPath);
   }
 
@@ -108,7 +108,7 @@ export async function cleanupLocalEditorEditSession(session: LocalEditorEditSess
     return;
   }
 
-  const { rm } = await getFsPromises();
+  const { rm } = await getNodeBuiltin<typeof import("node:fs/promises")>("node:fs/promises");
   await rm(session.tempDirPath, {
     force: true,
     recursive: true,
@@ -217,34 +217,12 @@ function getCurrentOrigin(): string {
   return globalThis.location?.origin || "http://127.0.0.1:6806";
 }
 
-async function getFsPromises(): Promise<typeof import("node:fs/promises")> {
+async function getNodeBuiltin<T>(specifier: string): Promise<T> {
   const nodeRequire = getNodeRequire();
   if (nodeRequire) {
-    return nodeRequire("node:fs/promises") as typeof import("node:fs/promises");
+    return nodeRequire(specifier) as T;
   }
 
-  return importNodeModule("node:fs/promises");
-}
-
-async function getNodeOs(): Promise<typeof import("node:os")> {
-  const nodeRequire = getNodeRequire();
-  if (nodeRequire) {
-    return nodeRequire("node:os") as typeof import("node:os");
-  }
-
-  return importNodeModule("node:os");
-}
-
-async function getNodePath(): Promise<typeof import("node:path")> {
-  const nodeRequire = getNodeRequire();
-  if (nodeRequire) {
-    return nodeRequire("node:path") as typeof import("node:path");
-  }
-
-  return importNodeModule("node:path");
-}
-
-async function importNodeModule<T>(specifier: string): Promise<T> {
   const builtinModule = (globalThis as typeof globalThis & {
     process?: NodeJS.Process & {
       getBuiltinModule?: <Module>(specifier: string) => Module;

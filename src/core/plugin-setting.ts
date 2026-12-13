@@ -1,5 +1,3 @@
-import type { CommandMenuSettingKey } from "@/core/command-settings.ts";
-
 type SettingLike = {
   addItem(item: {
     createActionElement: () => HTMLElement;

@@ -219,7 +219,7 @@ export function getEnabledDocumentBatchCommandIds(
   return DOCUMENT_BATCH_COMMAND_ORDER.filter(commandId => toggleMap[commandId]);
 }
 
-function normalizeNonNegativeInteger(value: number | string | undefined, fallback: number): number {
+export function normalizeNonNegativeInteger(value: number | string | undefined, fallback: number): number {
   const parsed = Number.parseInt(String(value ?? ""), 10);
   if (!Number.isFinite(parsed) || parsed < 0) {
     return fallback;
@@ -228,11 +228,15 @@ function normalizeNonNegativeInteger(value: number | string | undefined, fallbac
   return parsed;
 }
 
-function normalizeHexColor(value: string | undefined, fallback: string): string {
+export function normalizeHexColor(value: string | undefined, fallback: string): string {
   if (!value) {
     return fallback;
   }
 
   const normalized = value.trim().toLowerCase();
-  return /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/u.test(normalized) ? normalized : fallback;
+  if (/^#[0-9a-f]{3}$/u.test(normalized)) {
+    return `#${normalized[1]}${normalized[1]}${normalized[2]}${normalized[2]}${normalized[3]}${normalized[3]}`;
+  }
+
+  return /^#[0-9a-f]{6}$/u.test(normalized) ? normalized : fallback;
 }

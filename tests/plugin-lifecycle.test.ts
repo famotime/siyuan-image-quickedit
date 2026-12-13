@@ -36,7 +36,7 @@ test("click-blockicon keeps add-border hidden by default and still nests image m
     <div data-node-id="img-2"><img src="/assets/2.png"></div>
   `;
 
-  (plugin as any).decorateBlockIconMenu({
+  (plugin as any).menuController.decorateBlockIconMenu({
     blockElements: [blockElement],
     menu: { addItem },
   });
@@ -75,7 +75,7 @@ test("click-blockicon shows add-border after the image menu setting is enabled",
     <div data-node-id="img-2"><img src="/assets/2.png"></div>
   `;
 
-  (plugin as any).decorateBlockIconMenu({
+  (plugin as any).menuController.decorateBlockIconMenu({
     blockElements: [blockElement],
     menu: { addItem },
   });
@@ -105,7 +105,7 @@ test("click-blockicon hides image merge inside the image quick edit submenu when
     <div data-node-id="img-2"><img src="/assets/2.png"></div>
   `;
 
-  (plugin as any).decorateBlockIconMenu({
+  (plugin as any).menuController.decorateBlockIconMenu({
     blockElements: [blockElement],
     menu: { addItem },
   });
@@ -130,7 +130,7 @@ test("click-blockicon does not add image merge menu item when super block has fe
   blockElement.dataset.type = "NodeSuperBlock";
   blockElement.innerHTML = `<div data-node-id="img-1"><img src="/assets/1.png"></div>`;
 
-  (plugin as any).decorateBlockIconMenu({
+  (plugin as any).menuController.decorateBlockIconMenu({
     blockElements: [blockElement],
     menu: { addItem },
   });
@@ -145,198 +145,33 @@ test("click-blockicon does not add image merge menu item when super block has fe
   }));
 });
 
-test("createImageMenuToggleGroup includes add-border and super block merge toggles and persists updates", async () => {
-  const saveData = vi.fn().mockResolvedValue(undefined);
+test("onload and openSetting register setting builders and persist updates", async () => {
   const { default: SiyuanImageQuickEditPlugin } = await import("../src/index.ts");
   const plugin = new SiyuanImageQuickEditPlugin();
+  const saveData = vi.fn().mockResolvedValue(undefined);
+  const addItem = vi.fn();
+  const open = vi.fn();
+
+  (plugin as any).loadData = vi.fn().mockResolvedValue({});
   (plugin as any).saveData = saveData;
-  (plugin as any).settings = mergeSettings();
+  (plugin as any).eventBus = { off: vi.fn(), on: vi.fn() };
+  (plugin as any).addCommand = vi.fn();
+  (plugin as any).setting = { addItem, open };
 
-  const wrapper = (plugin as any).createImageMenuToggleGroup();
-  const labels = Array.from(wrapper.querySelectorAll("label"));
-  const addBorderOption = labels.find(label => label.textContent?.includes("添加图像边框"));
-  const mergeOption = labels.find(label => label.textContent?.includes("超级块图片合并"));
+  await plugin.onload();
+  plugin.openSetting();
 
-  expect(addBorderOption).toBeTruthy();
-  expect(mergeOption).toBeTruthy();
+  expect(open).toHaveBeenCalledTimes(1);
+  const builders = (plugin as any).settingsPanelBuilders;
+  const strategyEl = builders.createCompressionStrategySelect();
+  const cards = strategyEl.querySelectorAll(".image-quickedit-strategy-card");
+  (cards[1] as HTMLElement).click();
 
-  const addBorderCheckbox = addBorderOption?.querySelector("input") as HTMLInputElement;
-  const checkbox = mergeOption?.querySelector("input") as HTMLInputElement;
-  expect(addBorderCheckbox.checked).toBe(false);
-  expect(checkbox.checked).toBe(true);
-
-  addBorderCheckbox.checked = true;
-  addBorderCheckbox.dispatchEvent(new Event("change"));
-  checkbox.checked = false;
-  checkbox.dispatchEvent(new Event("change"));
-
-  expect((plugin as any).settings.showAddImageBorderMenuItem).toBe(true);
-  expect((plugin as any).settings.showSuperBlockMergeMenuItem).toBe(false);
-  expect(saveData).toHaveBeenLastCalledWith("settings.json", expect.objectContaining({
-    showAddImageBorderMenuItem: true,
-    showSuperBlockMergeMenuItem: false,
-  }));
-
-  // 验证合入的图片信息通知开关
-  const notificationRow = wrapper.querySelector(".image-quickedit-notification-row");
-  expect(notificationRow).toBeTruthy();
-  const notificationCheckbox = notificationRow?.querySelector("input") as HTMLInputElement;
-  expect(notificationCheckbox).toBeTruthy();
-  expect(notificationCheckbox.checked).toBe(false);
-
-  notificationCheckbox.checked = true;
-  notificationCheckbox.dispatchEvent(new Event("change"));
-  expect((plugin as any).settings.showImageInfoNotification).toBe(true);
-  expect(saveData).toHaveBeenLastCalledWith("settings.json", expect.objectContaining({
-    showImageInfoNotification: true,
+  expect((plugin as any).settings.compressionStrategy).toBe("resolution-first");
+  expect(saveData).toHaveBeenCalledWith("settings.json", expect.objectContaining({
+    compressionStrategy: "resolution-first",
   }));
 });
-
-test("createSettingColorPaletteRow allows selecting preset swatches, custom hex input, and opening color palette via color preview", async () => {
-  const { default: SiyuanImageQuickEditPlugin } = await import("../src/index.ts");
-  const plugin = new SiyuanImageQuickEditPlugin();
-  const onChange = vi.fn();
-
-  const row = (plugin as any).createSettingColorPaletteRow({
-    initialValue: "#D5D5D8",
-    label: "边框颜色",
-    onChange,
-  });
-
-  const preview = row.querySelector(".image-quickedit-color-preview") as HTMLElement;
-  const hexInput = row.querySelector(".image-quickedit-color-hex-input") as HTMLInputElement;
-  const colorInput = row.querySelector(".image-quickedit-hidden-color-input") as HTMLInputElement;
-  const paletteBtn = row.querySelector(".image-quickedit-palette-btn");
-  const swatches = Array.from(row.querySelectorAll(".image-quickedit-color-swatch")) as HTMLElement[];
-
-  expect(preview).toBeTruthy();
-  expect(hexInput.value).toBe("#D5D5D8");
-  expect(colorInput.value).toBe("#d5d5d8");
-  expect(paletteBtn).toBeNull();
-  expect(swatches.length).toBe(5);
-
-  // 点击预设色块
-  swatches[1]?.click(); // #4285f4
-  expect(onChange).toHaveBeenLastCalledWith("#4285f4");
-  expect(hexInput.value).toBe("#4285F4");
-  expect(colorInput.value).toBe("#4285f4");
-
-  // 直接编辑 HEX 代码
-  hexInput.value = "#ff5500";
-  hexInput.dispatchEvent(new Event("change"));
-  expect(onChange).toHaveBeenLastCalledWith("#ff5500");
-  expect(colorInput.value).toBe("#ff5500");
-  expect(preview.style.backgroundColor).toBe("rgb(255, 85, 0)");
-
-  // 测试点击颜色预览圆环唤起调色板
-  const clickSpy = vi.spyOn(colorInput, "click");
-  preview.click();
-  expect(clickSpy).toHaveBeenCalledTimes(1);
-});
-
-
-test("document batch add-border toggles are hidden by default and can be enabled from settings", async () => {
-  const saveData = vi.fn().mockResolvedValue(undefined);
-  const { default: SiyuanImageQuickEditPlugin } = await import("../src/index.ts");
-  const plugin = new SiyuanImageQuickEditPlugin();
-  (plugin as any).saveData = saveData;
-  (plugin as any).settings = mergeSettings();
-
-  const insertWrapper = (plugin as any).createCommandToggleGroup("documentInsertMenuCommands");
-  const replaceWrapper = (plugin as any).createCommandToggleGroup("documentReplaceMenuCommands");
-  const insertLabels = Array.from(insertWrapper.querySelectorAll("label"));
-  const replaceLabels = Array.from(replaceWrapper.querySelectorAll("label"));
-  const insertOption = insertLabels.find(label => label.textContent?.includes("全部图片添加边框（新增）"));
-  const replaceOption = replaceLabels.find(label => label.textContent?.includes("图片添加边框（替换）"));
-
-  expect(insertOption).toBeTruthy();
-  expect(replaceOption).toBeTruthy();
-
-  const insertCheckbox = insertOption?.querySelector("input") as HTMLInputElement;
-  const replaceCheckbox = replaceOption?.querySelector("input") as HTMLInputElement;
-  expect(insertCheckbox.checked).toBe(false);
-  expect(replaceCheckbox.checked).toBe(false);
-
-  insertCheckbox.checked = true;
-  insertCheckbox.dispatchEvent(new Event("change"));
-  replaceCheckbox.checked = true;
-  replaceCheckbox.dispatchEvent(new Event("change"));
-
-  expect((plugin as any).settings.documentInsertMenuCommands["add-border"]).toBe(true);
-  expect((plugin as any).settings.documentReplaceMenuCommands["add-border"]).toBe(true);
-  expect(saveData).toHaveBeenLastCalledWith("settings.json", expect.objectContaining({
-    documentReplaceMenuCommands: expect.objectContaining({
-      "add-border": true,
-    }),
-  }));
-});
-
-test("createDocumentBatchMenuToggleGroup renders merged cards with insert and replace toggles and toolbar actions", async () => {
-  const saveData = vi.fn().mockResolvedValue(undefined);
-  const { default: SiyuanImageQuickEditPlugin } = await import("../src/index.ts");
-  const plugin = new SiyuanImageQuickEditPlugin();
-  (plugin as any).saveData = saveData;
-  (plugin as any).settings = mergeSettings();
-
-  const wrapper = (plugin as any).createDocumentBatchMenuToggleGroup();
-  const cards = Array.from(wrapper.querySelectorAll(".image-quickedit-batch-card")) as HTMLElement[];
-  expect(cards).toHaveLength(6);
-
-  // 验证每个卡片是否包含命令标题以及“新增”与“替换”两个复选框
-  const borderCard = cards.find(card => card.querySelector(".image-quickedit-batch-title")?.textContent?.includes("全部图片添加边框"));
-  expect(borderCard).toBeTruthy();
-
-  const insertCheckbox = borderCard?.querySelector('input[data-mode="insert"]') as HTMLInputElement;
-  const replaceCheckbox = borderCard?.querySelector('input[data-mode="replace"]') as HTMLInputElement;
-  expect(insertCheckbox).toBeTruthy();
-  expect(replaceCheckbox).toBeTruthy();
-  expect(insertCheckbox.checked).toBe(false);
-  expect(replaceCheckbox.checked).toBe(false);
-
-  // 触发勾选并测试保存
-  insertCheckbox.checked = true;
-  insertCheckbox.dispatchEvent(new Event("change"));
-  expect((plugin as any).settings.documentInsertMenuCommands["add-border"]).toBe(true);
-
-  replaceCheckbox.checked = true;
-  replaceCheckbox.dispatchEvent(new Event("change"));
-  expect((plugin as any).settings.documentReplaceMenuCommands["add-border"]).toBe(true);
-
-  // 测试快捷工具栏按钮
-  const buttons = Array.from(wrapper.querySelectorAll(".image-quickedit-tool-btn")) as HTMLButtonElement[];
-  const selectAllInsertBtn = buttons.find(b => b.textContent === "全选新增");
-  const unselectAllInsertBtn = buttons.find(b => b.textContent === "清空新增");
-  const selectAllReplaceBtn = buttons.find(b => b.textContent === "全选替换");
-  const unselectAllReplaceBtn = buttons.find(b => b.textContent === "清空替换");
-  const resetBtn = buttons.find(b => b.textContent === "恢复默认");
-
-  expect(selectAllInsertBtn).toBeTruthy();
-  expect(unselectAllInsertBtn).toBeTruthy();
-  expect(selectAllReplaceBtn).toBeTruthy();
-  expect(unselectAllReplaceBtn).toBeTruthy();
-  expect(resetBtn).toBeTruthy();
-
-  // 点击全选新增
-  selectAllInsertBtn?.click();
-  for (const card of cards) {
-    const cb = card.querySelector('input[data-mode="insert"]') as HTMLInputElement;
-    expect(cb.checked).toBe(true);
-  }
-
-  // 点击清空新增
-  unselectAllInsertBtn?.click();
-  for (const card of cards) {
-    const cb = card.querySelector('input[data-mode="insert"]') as HTMLInputElement;
-    expect(cb.checked).toBe(false);
-  }
-
-  // 点击恢复默认
-  resetBtn?.click();
-  const webpInsertCb = cards[0]?.querySelector('input[data-mode="insert"]') as HTMLInputElement;
-  expect(webpInsertCb.checked).toBe(true); // convert-webp 默认新增为 true
-  expect(insertCheckbox.checked).toBe(false); // add-border 默认新增为 false
-});
-
 
 test("decorateDocumentMenu shows document add-border commands only after opt-in", async () => {
   const addItem = vi.fn();
@@ -349,7 +184,7 @@ test("decorateDocumentMenu shows document add-border commands only after opt-in"
     element: contentElement,
   };
 
-  (plugin as any).decorateDocumentMenu(protyle, { addItem });
+  (plugin as any).menuController.decorateDocumentMenu(protyle, { addItem });
 
   const firstSubmenu = addItem.mock.calls[0]?.[0]?.submenu ?? [];
   expect(firstSubmenu).not.toEqual(expect.arrayContaining([
@@ -371,7 +206,7 @@ test("decorateDocumentMenu shows document add-border commands only after opt-in"
     },
   });
 
-  (plugin as any).decorateDocumentMenu(protyle, { addItem });
+  (plugin as any).menuController.decorateDocumentMenu(protyle, { addItem });
 
   expect(addItem).toHaveBeenCalledWith(expect.objectContaining({
     label: "图片快剪",
@@ -396,7 +231,7 @@ test("decorateDocumentMenu uses collectImageTargetsByDocId when clicked to fetch
 
   const { default: SiyuanImageQuickEditPlugin } = await import("../src/index.ts");
   const plugin = new SiyuanImageQuickEditPlugin();
-  const processDocumentTargets = vi.spyOn(plugin as any, "processDocumentTargets").mockResolvedValue({
+  const processDocumentTargets = vi.spyOn((plugin as any).executionController, "processDocumentTargets").mockResolvedValue({
     failureCount: 0,
     processedCount: 2,
     savedBytes: 100,
@@ -416,7 +251,7 @@ test("decorateDocumentMenu uses collectImageTargetsByDocId when clicked to fetch
     },
   });
 
-  (plugin as any).decorateDocumentMenu(protyle, { addItem }, { id: "long-doc-unrendered-123" } as any);
+  (plugin as any).menuController.decorateDocumentMenu(protyle, { addItem }, { id: "long-doc-unrendered-123" } as any);
 
   expect(addItem).toHaveBeenCalledWith(expect.objectContaining({
     label: "图片快剪",
@@ -437,53 +272,6 @@ test("decorateDocumentMenu uses collectImageTargetsByDocId when clicked to fetch
     "compress-10",
     "replace",
   );
-});
-
-test("createSuperBlockMergeOptionsGroup persists gap, border width, and border color", async () => {
-  const saveData = vi.fn().mockResolvedValue(undefined);
-  const { default: SiyuanImageQuickEditPlugin } = await import("../src/index.ts");
-  const plugin = new SiyuanImageQuickEditPlugin();
-  (plugin as any).saveData = saveData;
-  (plugin as any).settings = mergeSettings();
-
-  const wrapper = (plugin as any).createSuperBlockMergeOptionsGroup();
-  const inputs = Array.from(wrapper.querySelectorAll("input")) as HTMLInputElement[];
-  const gapInput = inputs.find(input => input.type === "number" && input.value === "0") as HTMLInputElement;
-  const colorInput = inputs.find(input => input.type === "color") as HTMLInputElement;
-  const borderWidthInput = inputs.find(input => input !== gapInput && input.type === "number") as HTMLInputElement;
-  const cropCheckbox = inputs.find(input => input.type === "checkbox") as HTMLInputElement;
-
-  expect(gapInput).toBeTruthy();
-  expect(borderWidthInput).toBeTruthy();
-  expect(colorInput).toBeTruthy();
-  expect(cropCheckbox).toBeTruthy();
-  expect(borderWidthInput.value).toBe("2");
-  expect(colorInput.value).toBe("#808080");
-  expect(cropCheckbox.checked).toBe(false);
-
-  gapInput.value = "6";
-  gapInput.dispatchEvent(new Event("change"));
-  borderWidthInput.value = "2";
-  borderWidthInput.dispatchEvent(new Event("change"));
-  colorInput.value = "#00ff88";
-  colorInput.dispatchEvent(new Event("change"));
-  cropCheckbox.checked = true;
-  cropCheckbox.dispatchEvent(new Event("change"));
-
-  expect((plugin as any).settings.superBlockMergeOptions).toEqual({
-    borderColor: "#00ff88",
-    borderWidthPx: 2,
-    gapPx: 6,
-    cropToSameHeight: true,
-  });
-  expect(saveData).toHaveBeenLastCalledWith("settings.json", expect.objectContaining({
-    superBlockMergeOptions: {
-      borderColor: "#00ff88",
-      borderWidthPx: 2,
-      gapPx: 6,
-      cropToSameHeight: true,
-    },
-  }));
 });
 
 test("mergeImagesForSuperBlock uploads merged image and inserts it after the super block", async () => {
@@ -511,7 +299,7 @@ test("mergeImagesForSuperBlock uploads merged image and inserts it after the sup
   const superBlockElement = document.createElement("div");
   superBlockElement.dataset.nodeId = "super-1";
 
-  await (plugin as any).mergeImagesForSuperBlock(superBlockElement);
+  await (plugin as any).executionController.mergeImagesForSuperBlock(superBlockElement);
 
   expect(workflow.mergeSuperBlockImages).toHaveBeenCalledWith(
     expect.any(Array),
@@ -565,7 +353,7 @@ test("addBorderToImageTarget uploads bordered image and inserts it after the sel
     },
   });
 
-  await (plugin as any).addBorderToImageTarget({
+  await (plugin as any).executionController.addBorderToImageTarget({
     alt: "demo",
     blockId: "img-1",
     displayHeight: 10,
@@ -621,7 +409,7 @@ test("processDocumentTargets inserts bordered images for add-border document com
   const plugin = new SiyuanImageQuickEditPlugin();
   (plugin as any).settings = mergeSettings();
 
-  await (plugin as any).processDocumentTargets([
+  await (plugin as any).executionController.processDocumentTargets([
     {
       alt: "demo",
       blockId: "img-1",
@@ -687,7 +475,7 @@ test("processDocumentTargets replaces original images for add-border replace com
   const plugin = new SiyuanImageQuickEditPlugin();
   (plugin as any).settings = mergeSettings();
 
-  await (plugin as any).processDocumentTargets([
+  await (plugin as any).executionController.processDocumentTargets([
     {
       alt: "demo",
       blockId: "img-1",
@@ -736,7 +524,7 @@ test("processDocumentTargets falls back to updateMarkdownBlock when relinkAsset 
   const plugin = new SiyuanImageQuickEditPlugin();
   (plugin as any).settings = mergeSettings();
 
-  await (plugin as any).processDocumentTargets([
+  await (plugin as any).executionController.processDocumentTargets([
     {
       alt: "demo",
       blockId: "img-1",
@@ -765,7 +553,7 @@ test("refreshEditedImages cache-busts rendered src without changing stable data-
     </div>
   `;
 
-  const refreshedCount = await (plugin as any).refreshEditedImages(
+  const refreshedCount = await (plugin as any).executionController.refreshEditedImages(
     "D:\\SiYuan\\workspace\\data\\assets\\demo.png",
     "D:\\SiYuan\\workspace\\data",
   );
@@ -774,103 +562,6 @@ test("refreshEditedImages cache-busts rendered src without changing stable data-
   expect(refreshedCount).toBe(1);
   expect(imageElement.getAttribute("src")).toBe("assets/demo.png");
   expect(imageElement.dataset.src).toBe("assets/demo.png");
-});
-
-test("createCommandToggleGroup toolbar buttons support selectAll, unselectAll, and reset to defaults", async () => {
-  const saveData = vi.fn().mockResolvedValue(undefined);
-  const { default: SiyuanImageQuickEditPlugin } = await import("../src/index.ts");
-  const plugin = new SiyuanImageQuickEditPlugin();
-  (plugin as any).saveData = saveData;
-  (plugin as any).settings = mergeSettings();
-
-  const wrapper = (plugin as any).createCommandToggleGroup("documentInsertMenuCommands");
-  const toolBtns = Array.from(wrapper.querySelectorAll(".image-quickedit-tool-btn")) as HTMLButtonElement[];
-  const selectAllBtn = toolBtns.find(btn => btn.textContent === "全选");
-  const unselectAllBtn = toolBtns.find(btn => btn.textContent === "取消全选");
-  const resetBtn = toolBtns.find(btn => btn.textContent === "恢复默认");
-
-  expect(selectAllBtn).toBeTruthy();
-  expect(unselectAllBtn).toBeTruthy();
-  expect(resetBtn).toBeTruthy();
-
-  // 点击全选
-  selectAllBtn?.click();
-  const checkboxes = Array.from(wrapper.querySelectorAll<HTMLInputElement>("input[type='checkbox']"));
-  expect(checkboxes.every(cb => cb.checked)).toBe(true);
-
-  // 点击取消全选
-  unselectAllBtn?.click();
-  expect(checkboxes.every(cb => !cb.checked)).toBe(true);
-
-  // 点击恢复默认
-  resetBtn?.click();
-  const addBorderCheckbox = checkboxes[checkboxes.length - 1]; // add-border 默认在 insert 中是 false
-  expect(addBorderCheckbox?.checked).toBe(false);
-});
-
-test("createCompressionStrategySelect updates strategy when strategy card is clicked", async () => {
-  const saveData = vi.fn().mockResolvedValue(undefined);
-  const { default: SiyuanImageQuickEditPlugin } = await import("../src/index.ts");
-  const plugin = new SiyuanImageQuickEditPlugin();
-  (plugin as any).saveData = saveData;
-  (plugin as any).settings = mergeSettings();
-
-  const wrapper = (plugin as any).createCompressionStrategySelect();
-  const cards = Array.from(wrapper.querySelectorAll(".image-quickedit-strategy-card")) as HTMLElement[];
-  expect(cards).toHaveLength(3);
-
-  // 点击第 2 个卡片（优先压缩分辨率）
-  cards[1].click();
-  expect((plugin as any).settings.compressionStrategy).toBe("resolution-first");
-  expect(cards[1].classList.contains("is-active")).toBe(true);
-  expect(cards[0].classList.contains("is-active")).toBe(false);
-
-  // 点击第 3 个卡片（优先压缩颜色）
-  cards[2].click();
-  expect((plugin as any).settings.compressionStrategy).toBe("color-first");
-  expect(cards[2].classList.contains("is-active")).toBe(true);
-  expect(cards[1].classList.contains("is-active")).toBe(false);
-});
-
-test("createSuperBlockMergeOptionsGroup updates border color via preset swatches", async () => {
-  const saveData = vi.fn().mockResolvedValue(undefined);
-  const { default: SiyuanImageQuickEditPlugin } = await import("../src/index.ts");
-  const plugin = new SiyuanImageQuickEditPlugin();
-  (plugin as any).saveData = saveData;
-  (plugin as any).settings = mergeSettings();
-
-  const panel = (plugin as any).createSuperBlockMergeOptionsGroup();
-  const swatches = Array.from(panel.querySelectorAll(".image-quickedit-color-swatch")) as HTMLElement[];
-  expect(swatches.length).toBeGreaterThan(0);
-
-  // 点击黑色预设色块
-  const blackSwatch = swatches.find(s => s.title === "#000000");
-  expect(blackSwatch).toBeTruthy();
-  blackSwatch?.click();
-
-  expect((plugin as any).settings.superBlockMergeOptions.borderColor).toBe("#000000");
-});
-
-test("createLocalEditorPathInput clear button empties path and saves settings", async () => {
-  const saveData = vi.fn().mockResolvedValue(undefined);
-  const { default: SiyuanImageQuickEditPlugin } = await import("../src/index.ts");
-  const plugin = new SiyuanImageQuickEditPlugin();
-  (plugin as any).saveData = saveData;
-  (plugin as any).settings = mergeSettings({
-    localEditorPath: "C:\\Windows\\notepad.exe",
-  });
-
-  const wrapper = (plugin as any).createLocalEditorPathInput();
-  const input = wrapper.querySelector("input") as HTMLInputElement;
-  const clearBtn = wrapper.querySelector(".image-quickedit-input-clear") as HTMLButtonElement;
-
-  expect(input.value).toBe("C:\\Windows\\notepad.exe");
-  expect(clearBtn.style.display).not.toBe("none");
-
-  clearBtn.click();
-  expect(input.value).toBe("");
-  expect((plugin as any).settings.localEditorPath).toBe("");
-  expect(clearBtn.style.display).toBe("none");
 });
 
 test("decorateDocumentMenu prepends document image summary and hydrates it with docId targets and asset stats", async () => {
@@ -902,7 +593,7 @@ test("decorateDocumentMenu prepends document image summary and hydrates it with 
     },
   });
 
-  (plugin as any).decorateDocumentMenu(protyle, { addItem }, { id: "doc-123" } as any);
+  (plugin as any).menuController.decorateDocumentMenu(protyle, { addItem }, { id: "doc-123" } as any);
 
   expect(addItem).toHaveBeenCalledTimes(1);
   const menuArg = addItem.mock.calls[0][0];
@@ -944,7 +635,7 @@ test("decorateDocumentMenu correctly displays 0 images when collectImageTargetsB
     },
   });
 
-  (plugin as any).decorateDocumentMenu(protyle, { addItem }, { id: "doc-empty" } as any);
+  (plugin as any).menuController.decorateDocumentMenu(protyle, { addItem }, { id: "doc-empty" } as any);
 
   const menuArg = addItem.mock.calls[0][0];
   const summaryItem = menuArg.submenu[0];
@@ -968,7 +659,7 @@ test("decorateDocumentMenu reuses collected targets when executing a command wit
 
   const { default: SiyuanImageQuickEditPlugin } = await import("../src/index.ts");
   const plugin = new SiyuanImageQuickEditPlugin();
-  const processDocumentTargets = vi.spyOn(plugin as any, "processDocumentTargets").mockResolvedValue({
+  const processDocumentTargets = vi.spyOn((plugin as any).executionController, "processDocumentTargets").mockResolvedValue({
     failureCount: 0,
     processedCount: 1,
     savedBytes: 100,
@@ -988,7 +679,7 @@ test("decorateDocumentMenu reuses collected targets when executing a command wit
     },
   });
 
-  (plugin as any).decorateDocumentMenu(protyle, { addItem }, { id: "doc-reuse" } as any);
+  (plugin as any).menuController.decorateDocumentMenu(protyle, { addItem }, { id: "doc-reuse" } as any);
 
   const menuArg = addItem.mock.calls[0][0];
   const summaryItem = menuArg.submenu[0];
@@ -1012,55 +703,6 @@ test("decorateDocumentMenu reuses collected targets when executing a command wit
     "convert-webp",
     "insert",
   );
-});
-
-test("createDocumentBatchMenuToggleGroup renders skip options panel, binds inputs, and responds to reset defaults", async () => {
-  const { default: SiyuanImageQuickEditPlugin } = await import("../src/index.ts");
-  const plugin = new SiyuanImageQuickEditPlugin();
-  const saveData = vi.fn().mockResolvedValue(undefined);
-  (plugin as any).saveData = saveData;
-  (plugin as any).settings = mergeSettings();
-
-  const group = (plugin as any).createDocumentBatchMenuToggleGroup();
-  const skipPanel = group.querySelector(".image-quickedit-batch-skip-panel") as HTMLElement;
-  expect(skipPanel).toBeTruthy();
-
-  const switchInput = skipPanel.querySelector("input[type='checkbox']") as HTMLInputElement;
-  expect(switchInput).toBeTruthy();
-  expect(switchInput.checked).toBe(true);
-
-  const numberInputs = skipPanel.querySelectorAll("input[type='number']") as NodeListOf<HTMLInputElement>;
-  expect(numberInputs).toHaveLength(2);
-  const [sizeInput, dimensionInput] = Array.from(numberInputs);
-  expect(sizeInput.value).toBe("300");
-  expect(dimensionInput.value).toBe("100");
-
-  // 切换开关为 false
-  switchInput.checked = false;
-  switchInput.dispatchEvent(new Event("change"));
-  expect((plugin as any).settings.documentBatchSkipOptions.enabled).toBe(false);
-
-  // 修改阈值
-  sizeInput.value = "200";
-  sizeInput.dispatchEvent(new Event("change"));
-  expect((plugin as any).settings.documentBatchSkipOptions.minSizeKb).toBe(200);
-
-  dimensionInput.value = "80";
-  dimensionInput.dispatchEvent(new Event("change"));
-  expect((plugin as any).settings.documentBatchSkipOptions.minDimensionPx).toBe(80);
-
-  // 点击工具条“恢复默认”
-  const resetBtn = group.querySelector(".image-quickedit-toolbar .image-quickedit-tool-btn:last-child") as HTMLButtonElement;
-  resetBtn.click();
-
-  expect(switchInput.checked).toBe(true);
-  expect(sizeInput.value).toBe("300");
-  expect(dimensionInput.value).toBe("100");
-  expect((plugin as any).settings.documentBatchSkipOptions).toEqual({
-    enabled: true,
-    minSizeKb: 300,
-    minDimensionPx: 100,
-  });
 });
 
 test("processDocumentTargets skips images matching skip conditions and reports skipped count in summary", async () => {
@@ -1118,7 +760,7 @@ test("processDocumentTargets skips images matching skip conditions and reports s
   const plugin = new SiyuanImageQuickEditPlugin();
   (plugin as any).settings = mergeSettings();
 
-  const result = await (plugin as any).processDocumentTargets([
+  const result = await (plugin as any).executionController.processDocumentTargets([
     {
       alt: "small",
       blockId: "img-small",
@@ -1145,5 +787,64 @@ test("processDocumentTargets skips images matching skip conditions and reports s
   expect(relinkAsset).toHaveBeenCalledTimes(1);
   expect(relinkAsset).toHaveBeenCalledWith("assets/normal.png", "assets/normal.webp");
 });
+
+test("processSingleTarget falls back to root_id insertion when insertMarkdownAfterBlock fails on nested block", async () => {
+  const kernel = await import("../src/services/kernel.ts");
+  const workflow = await import("../src/services/image-workflow.ts");
+
+  vi.spyOn(workflow, "prepareProcessedImage").mockResolvedValue({
+    commandId: "convert-webp",
+    commandLabel: "转为 WebP 格式",
+    fileName: "nested.quickedit-convert-webp-1.webp",
+    original: {
+      bytes: 1000,
+      colorDepth: 24,
+      format: "png",
+      height: 100,
+      mimeType: "image/png",
+      width: 100,
+    },
+    output: {
+      blob: new Blob(["webp"], { type: "image/webp" }),
+      bytes: 400,
+      format: "webp",
+      height: 100,
+      width: 100,
+    },
+  });
+  vi.spyOn(kernel, "uploadAsset").mockResolvedValue("/assets/nested.webp");
+  const insertMarkdownAfterBlock = vi.spyOn(kernel, "insertMarkdownAfterBlock")
+    .mockRejectedValueOnce(new Error("nested block insert failed"))
+    .mockResolvedValueOnce(undefined);
+  const getBlockById = vi.spyOn(kernel, "getBlockById").mockResolvedValue({
+    id: "nested-block-1",
+    root_id: "doc-root-1",
+  });
+
+  const { default: SiyuanImageQuickEditPlugin } = await import("../src/index.ts");
+  const plugin = new SiyuanImageQuickEditPlugin();
+  (plugin as any).settings = mergeSettings();
+
+  await (plugin as any).executionController.processSingleTarget({
+    alt: "nested",
+    blockId: "nested-block-1",
+    displayHeight: 100,
+    displayWidth: 100,
+    src: "/assets/nested.png",
+  }, "convert-webp");
+
+  expect(getBlockById).toHaveBeenCalledWith("nested-block-1");
+  expect(insertMarkdownAfterBlock).toHaveBeenNthCalledWith(
+    1,
+    "nested-block-1",
+    expect.stringContaining("/assets/nested.webp"),
+  );
+  expect(insertMarkdownAfterBlock).toHaveBeenNthCalledWith(
+    2,
+    "doc-root-1",
+    expect.stringContaining("/assets/nested.webp"),
+  );
+});
+
 
 

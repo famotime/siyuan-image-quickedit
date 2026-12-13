@@ -14,6 +14,7 @@ import {
   resolveLocalEditorImageSource,
   resolveLocalEditorImagePath,
 } from "../src/services/local-editor.ts";
+import { createLocalEditorPreviewRefresher } from "../src/services/local-editor-preview.ts";
 
 const tempDirectories: string[] = [];
 
@@ -124,4 +125,43 @@ test("external file images keep editing the original file path", async () => {
   await commitLocalEditorEditSession(session);
   await cleanupLocalEditorEditSession(session);
   expect(await readFile(externalFile, "utf8")).toBe("external-image");
+});
+
+test("createLocalEditorPreviewRefresher updates matching images and revokes tracked blob urls on replace/dispose", async () => {
+  const revokeObjectURL = vi.fn();
+  Object.defineProperty(URL, "revokeObjectURL", {
+    configurable: true,
+    value: revokeObjectURL,
+  });
+  vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response);
+
+  document.body.innerHTML = `
+    <div class="protyle-wysiwyg">
+      <div data-node-id="img-1"><img src="/assets/demo.png" data-src="/assets/demo.png"></div>
+      <div data-node-id="img-2"><img src="/assets/other.png" data-src="/assets/other.png"></div>
+    </div>
+  `;
+
+  const refresher = createLocalEditorPreviewRefresher({
+    createPreviewUrl: async () => "blob:http://127.0.0.1:6806/preview-1",
+  });
+  const count = await refresher.refreshEditedImages(
+    "D:\\SiYuan\\workspace\\data\\assets\\demo.png",
+    "D:\\SiYuan\\workspace\\data",
+  );
+
+  const img1 = document.querySelector('[data-node-id="img-1"] img') as HTMLImageElement;
+  expect(count).toBe(1);
+  expect(img1.getAttribute("src")).toBe("blob:http://127.0.0.1:6806/preview-1");
+  expect(img1.dataset.src).toBe("assets/demo.png");
+
+  await refresher.refreshEditedImages(
+    "D:\\SiYuan\\workspace\\data\\assets\\demo.png",
+    "D:\\SiYuan\\workspace\\data",
+  );
+  expect(revokeObjectURL).toHaveBeenCalledWith("blob:http://127.0.0.1:6806/preview-1");
+
+  refresher.dispose();
+  expect(revokeObjectURL).toHaveBeenCalledTimes(2);
+  document.body.innerHTML = "";
 });

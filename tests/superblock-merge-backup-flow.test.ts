@@ -90,8 +90,9 @@ test("merge with backup disabled keeps the current non-destructive flow", async 
   });
 
   const plugin = await createPlugin(false);
-  await (plugin as unknown as { mergeImagesForSuperBlock(el: HTMLElement): Promise<void> })
-    .mergeImagesForSuperBlock(createSuperBlockElement());
+  await (plugin as unknown as {
+    executionController: { mergeImagesForSuperBlock(el: HTMLElement): Promise<void> };
+  }).executionController.mergeImagesForSuperBlock(createSuperBlockElement());
 
   const urls = calls.map(([url]) => url);
   expect(urls).toContain("/api/asset/upload");
@@ -122,8 +123,9 @@ test("merge with backup enabled creates an empty sub-doc, inserts the merged ima
   });
 
   const plugin = await createPlugin(true);
-  await (plugin as unknown as { mergeImagesForSuperBlock(el: HTMLElement): Promise<void> })
-    .mergeImagesForSuperBlock(createSuperBlockElement());
+  await (plugin as unknown as {
+    executionController: { mergeImagesForSuperBlock(el: HTMLElement): Promise<void> };
+  }).executionController.mergeImagesForSuperBlock(createSuperBlockElement());
 
   const urls = calls.map(([url]) => url);
   const backupAt = urls.indexOf("/api/filetree/createDocWithMd");

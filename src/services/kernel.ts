@@ -99,7 +99,7 @@ export async function getBlockById(blockId: string): Promise<Pick<Block, "id" | 
 }
 
 export function escapeSqlValue(value: string): string {
-  return value.replaceAll("'", "''");
+  return value.replace(/'/g, "''");
 }
 
 function sanitizeAssetPathname(pathname: string): string | null {

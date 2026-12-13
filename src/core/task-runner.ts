@@ -5,10 +5,10 @@ interface TaskTarget {
   label: string;
 }
 
-interface RunTargetsSequentiallyOptions<TResult> {
-  commandId: CommandId;
+interface RunTargetsSequentiallyOptions<TResult, TCommandId extends string = CommandId> {
+  commandId: TCommandId;
   onProgress?: (message: string) => void;
-  runTarget: (target: TaskTarget, commandId: CommandId) => Promise<TResult>;
+  runTarget: (target: TaskTarget, commandId: TCommandId) => Promise<TResult>;
   targets: TaskTarget[];
 }
 
@@ -21,8 +21,8 @@ type TaskSuccess<TResult> = TResult & {
   targetId: string;
 };
 
-export async function runTargetsSequentially<TResult>(
-  options: RunTargetsSequentiallyOptions<TResult>,
+export async function runTargetsSequentially<TResult, TCommandId extends string = CommandId>(
+  options: RunTargetsSequentiallyOptions<TResult, TCommandId>,
 ): Promise<{
   failures: TaskFailure[];
   successes: TaskSuccess<TResult>[];

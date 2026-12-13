@@ -82,7 +82,7 @@ describe('power buttons integration', () => {
   it('routes current-image commands to the selected image target', async () => {
     const { default: SiyuanImageQuickEditPlugin } = await import('../src/index.ts');
     const plugin = new SiyuanImageQuickEditPlugin();
-    const processSingleTarget = vi.spyOn(plugin as any, 'processSingleTarget').mockResolvedValue(undefined);
+    const processSingleTarget = vi.spyOn((plugin as any).executionController, 'processSingleTarget').mockResolvedValue(undefined);
 
     document.body.innerHTML = `
       <div class="protyle-wysiwyg">
@@ -127,7 +127,7 @@ describe('power buttons integration', () => {
   it('routes current-document commands to document batch processing after confirmation', async () => {
     const { default: SiyuanImageQuickEditPlugin } = await import('../src/index.ts');
     const plugin = new SiyuanImageQuickEditPlugin();
-    const processDocumentTargets = vi.spyOn(plugin as any, 'processDocumentTargets').mockResolvedValue(undefined);
+    const processDocumentTargets = vi.spyOn((plugin as any).executionController, 'processDocumentTargets').mockResolvedValue(undefined);
     const contentElement = document.createElement('div');
     contentElement.innerHTML = `
       <div data-node-id="img-1"><img src="/assets/one.png" alt="one"></div>
