@@ -229,3 +229,57 @@ test("prepareProcessedImage searches binary quality bounds for resolution-first 
   }
 });
 
+test("prepareProcessedImage evaluates MIN_COMPRESSION_QUALITY boundary and reuses variant search on fallback", async () => {
+  const fakeBlob = new Blob([new Uint8Array(1000)], { type: "image/png" });
+  vi.stubGlobal("fetch", vi.fn(async () => ({
+    ok: true,
+    blob: async () => fakeBlob,
+  })));
+  vi.stubGlobal("createImageBitmap", vi.fn(async () => ({
+    width: 100,
+    height: 100,
+    close: vi.fn(),
+  })));
+
+  const encodeCalls = new Map<string, number>();
+  const originalCreateElement = document.createElement.bind(document);
+  vi.spyOn(document, "createElement").mockImplementation(((tagName: string) => {
+    if (tagName === "canvas") {
+      const canvas = {
+        width: 0,
+        height: 0,
+        getContext: () => ({
+          drawImage: vi.fn(),
+          getImageData: (_x: number, _y: number, w: number, h: number) => ({
+            data: new Uint8ClampedArray(Math.max(1, w * h * 4)),
+          }),
+          putImageData: vi.fn(),
+        }),
+        toBlob: (cb: BlobCallback, _mime?: string, quality = 0.8) => {
+          const key = `${canvas.width}x${canvas.height}@${quality}`;
+          encodeCalls.set(key, (encodeCalls.get(key) ?? 0) + 1);
+          // 仅在质量刚好为 0.05 且最低分辨率 20x20 时达标，触发 resolution-first 回退综合压缩
+          const bytes = canvas.width <= 20 && quality <= 0.05 ? 90 : 800;
+          cb(new Blob([new Uint8Array(bytes)], { type: "image/webp" }));
+        },
+      };
+      return canvas as unknown as HTMLCanvasElement;
+    }
+    return originalCreateElement(tagName);
+  }) as typeof document.createElement);
+
+  const result = await prepareProcessedImage(
+    { alt: "demo", blockId: "b-fallback", displayHeight: 100, displayWidth: 100, src: "/assets/hard.png" },
+    "compress-10",
+    "resolution-first",
+  );
+
+  expect("skipped" in result).toBe(false);
+  if (!("skipped" in result)) {
+    expect(result.output.bytes).toBe(90);
+    expect(result.output.width).toBe(20);
+  }
+  // 原色 100x100 在 resolution-first 与 fallback 的 comprehensive 中不应重复编码（每个质量仅 1 次，除非调色板变体）
+  expect(encodeCalls.get("100x100@0.3")).toBe(1);
+});
+

@@ -26,6 +26,11 @@ interface RuntimeCompressionCandidate extends CompressionCandidate {
   blob: Blob;
 }
 
+interface VariantSearchResult {
+  bestOverall: RuntimeCompressionCandidate;
+  bestWithinTarget: RuntimeCompressionCandidate | null;
+}
+
 const PALETTE_COLOR_LIMITS = [256, 128, 64, 32, 16];
 const MIN_COMPRESSION_QUALITY = 0.05;
 const MAX_COMPRESSION_QUALITY = 0.98;
@@ -109,10 +114,14 @@ async function findBestCandidateForVariant(
   canvasCache: Map<string, HTMLCanvasElement>,
   targetRatio: number,
   maxColors?: number,
-): Promise<{
-  bestOverall: RuntimeCompressionCandidate;
-  bestWithinTarget: RuntimeCompressionCandidate | null;
-}> {
+  variantResultCache?: Map<string, VariantSearchResult>,
+): Promise<VariantSearchResult> {
+  const variantKey = `${width}x${height}x${maxColors ?? 0}`;
+  const cachedVariantResult = variantResultCache?.get(variantKey);
+  if (cachedVariantResult) {
+    return cachedVariantResult;
+  }
+
   let bestOverall: RuntimeCompressionCandidate | null = null;
   let bestWithinTarget: RuntimeCompressionCandidate | null = null;
   const candidateCache = new Map<number, RuntimeCompressionCandidate>();
@@ -124,11 +133,10 @@ async function findBestCandidateForVariant(
       return cached;
     }
 
-    const cacheKey = `${width}x${height}x${maxColors ?? 0}`;
-    let canvas = canvasCache.get(cacheKey);
+    let canvas = canvasCache.get(variantKey);
     if (!canvas) {
       canvas = prepareVariantCanvas(inspected.bitmap, width, height, maxColors);
-      canvasCache.set(cacheKey, canvas);
+      canvasCache.set(variantKey, canvas);
     }
 
     const blob = await canvasToBlob(canvas, normalizedQuality);
@@ -176,10 +184,17 @@ async function findBestCandidateForVariant(
     }
   }
 
-  return {
+  // 二分中点逼近下界时可能跳过 MIN_COMPRESSION_QUALITY 本身，未达标时补测下界避免漏解
+  if (!bestWithinTarget && lowerBound === MIN_COMPRESSION_QUALITY) {
+    await evaluate(MIN_COMPRESSION_QUALITY);
+  }
+
+  const result: VariantSearchResult = {
     bestOverall: bestOverall!,
     bestWithinTarget,
   };
+  variantResultCache?.set(variantKey, result);
+  return result;
 }
 
 export function buildCompressionScaleSteps(baseScale: number, originalWidth?: number): number[] {
@@ -255,6 +270,7 @@ async function compressComprehensive(
   targetBytes: number,
   targetRatio: number,
   canvasCache: Map<string, HTMLCanvasElement>,
+  variantResultCache: Map<string, VariantSearchResult>,
   onProgress?: (message: string) => void,
 ): Promise<PreparedImageResult["output"]> {
   let bestOverallCandidate: RuntimeCompressionCandidate | null = null;
@@ -272,6 +288,8 @@ async function compressComprehensive(
       targetBytes,
       canvasCache,
       targetRatio,
+      undefined,
+      variantResultCache,
     );
     bestOverallCandidate = pickSmallerCandidate(bestOverallCandidate, fullColorResult.bestOverall);
     if (fullColorResult.bestWithinTarget) {
@@ -293,6 +311,7 @@ async function compressComprehensive(
         canvasCache,
         targetRatio,
         maxColors,
+        variantResultCache,
       );
       bestOverallCandidate = pickSmallerCandidate(bestOverallCandidate, paletteResult.bestOverall);
       if (paletteResult.bestWithinTarget) {
@@ -322,6 +341,7 @@ async function compressResolutionFirst(
   targetBytes: number,
   targetRatio: number,
   canvasCache: Map<string, HTMLCanvasElement>,
+  variantResultCache: Map<string, VariantSearchResult>,
   onProgress?: (message: string) => void,
 ): Promise<RuntimeCompressionCandidate | null> {
   for (const scale of buildCompressionScaleSteps(inspected.displayScale, inspected.original.width)) {
@@ -336,6 +356,8 @@ async function compressResolutionFirst(
       targetBytes,
       canvasCache,
       targetRatio,
+      undefined,
+      variantResultCache,
     );
 
     if (result.bestWithinTarget) {
@@ -351,6 +373,7 @@ async function compressColorFirst(
   targetBytes: number,
   targetRatio: number,
   canvasCache: Map<string, HTMLCanvasElement>,
+  variantResultCache: Map<string, VariantSearchResult>,
   onProgress?: (message: string) => void,
 ): Promise<RuntimeCompressionCandidate | null> {
   const scales = buildCompressionScaleSteps(inspected.displayScale, inspected.original.width);
@@ -368,6 +391,7 @@ async function compressColorFirst(
       canvasCache,
       targetRatio,
       maxColors,
+      variantResultCache,
     );
     if (result.bestWithinTarget) {
       return result.bestWithinTarget;
@@ -385,6 +409,8 @@ async function compressColorFirst(
       targetBytes,
       canvasCache,
       targetRatio,
+      undefined,
+      variantResultCache,
     );
     if (result.bestWithinTarget) {
       return result.bestWithinTarget;
@@ -408,10 +434,18 @@ async function compressToTargetRatio(
 
   const targetBytes = Math.max(1, Math.floor(inspected.original.bytes * targetRatio));
   const canvasCache = new Map<string, HTMLCanvasElement>();
+  const variantResultCache = new Map<string, VariantSearchResult>();
 
   try {
     if (strategy === "resolution-first") {
-      const fastResult = await compressResolutionFirst(inspected, targetBytes, targetRatio, canvasCache, onProgress);
+      const fastResult = await compressResolutionFirst(
+        inspected,
+        targetBytes,
+        targetRatio,
+        canvasCache,
+        variantResultCache,
+        onProgress,
+      );
       if (fastResult) {
         return candidateToOutput(fastResult);
       }
@@ -419,7 +453,14 @@ async function compressToTargetRatio(
       onProgress?.("分辨率优先未满足要求，尝试综合压缩…");
     }
     else if (strategy === "color-first") {
-      const fastResult = await compressColorFirst(inspected, targetBytes, targetRatio, canvasCache, onProgress);
+      const fastResult = await compressColorFirst(
+        inspected,
+        targetBytes,
+        targetRatio,
+        canvasCache,
+        variantResultCache,
+        onProgress,
+      );
       if (fastResult) {
         return candidateToOutput(fastResult);
       }
@@ -427,7 +468,14 @@ async function compressToTargetRatio(
       onProgress?.("颜色优先未满足要求，尝试综合压缩…");
     }
 
-    return await compressComprehensive(inspected, targetBytes, targetRatio, canvasCache, onProgress);
+    return await compressComprehensive(
+      inspected,
+      targetBytes,
+      targetRatio,
+      canvasCache,
+      variantResultCache,
+      onProgress,
+    );
   }
   finally {
     for (const canvas of canvasCache.values()) {
@@ -435,6 +483,7 @@ async function compressToTargetRatio(
       canvas.height = 0;
     }
     canvasCache.clear();
+    variantResultCache.clear();
   }
 }
 
