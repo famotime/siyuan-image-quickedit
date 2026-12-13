@@ -1,9 +1,21 @@
 import { fetchSyncPost } from "siyuan";
 
+export class KernelApiError extends Error {
+  public readonly code: number;
+  public readonly url: string;
+
+  constructor(url: string, code: number, message: string) {
+    super(message);
+    this.name = "KernelApiError";
+    this.code = code;
+    this.url = url;
+  }
+}
+
 export async function requestApi<T = unknown>(url: string, data?: unknown): Promise<T> {
   const response = await fetchSyncPost(url, data);
   if (response.code !== 0) {
-    throw new Error(response.msg || `Request failed: ${url}`);
+    throw new KernelApiError(url, response.code, response.msg || `Request failed: ${url}`);
   }
 
   return response.data as T;
@@ -12,7 +24,11 @@ export async function requestApi<T = unknown>(url: string, data?: unknown): Prom
 export async function requestApiSilently<T = unknown>(url: string, data?: unknown): Promise<T> {
   const response = await fetchSyncPost(url, data, undefined, false);
   if (response.code !== 0) {
-    throw new Error(response.msg || `Request failed (${response.code}): ${url}`);
+    throw new KernelApiError(
+      url,
+      response.code,
+      response.msg || `Request failed (${response.code}): ${url}`,
+    );
   }
 
   return response.data as T;
@@ -171,18 +187,38 @@ export async function relinkAssets(mappings: IAssetRelinkMapping[], dryRun = fal
   return kernelApi.relinkAssets(mappings, dryRun);
 }
 
-let isRelinkAssetSupported: boolean | null = null;
+export type RelinkSupportState = "unknown" | "supported" | "unsupported";
+
+let relinkSupportState: RelinkSupportState = "unknown";
 
 export function resetRelinkSupportStateForTesting(): void {
-  isRelinkAssetSupported = null;
+  relinkSupportState = "unknown";
 }
 
 export function getRelinkSupportStateForTesting(): boolean | null {
-  return isRelinkAssetSupported;
+  if (relinkSupportState === "unknown") {
+    return null;
+  }
+
+  return relinkSupportState === "supported";
 }
 
 export function setRelinkSupportStateForTesting(state: boolean | null): void {
-  isRelinkAssetSupported = state;
+  if (state === null) {
+    relinkSupportState = "unknown";
+    return;
+  }
+
+  relinkSupportState = state ? "supported" : "unsupported";
+}
+
+function isRelinkEndpointUnsupportedError(error: unknown): boolean {
+  if (error instanceof KernelApiError && (error.code === 404 || error.code === 405)) {
+    return true;
+  }
+
+  const errorMsg = error instanceof Error ? error.message : String(error);
+  return /\b404\b/i.test(errorMsg) || /\bnot found\b/i.test(errorMsg);
 }
 
 export interface SafeRelinkOptions {
@@ -201,7 +237,7 @@ export async function safeRelinkAssetWithFallback(options: SafeRelinkOptions): P
   const oldCleanPath = extractAssetRelativePath(options.oldSrc);
   const newCleanPath = extractAssetRelativePath(options.newAssetPath);
 
-  if (!oldCleanPath || !newCleanPath || isRelinkAssetSupported === false) {
+  if (!oldCleanPath || !newCleanPath || relinkSupportState === "unsupported") {
     if (options.onFallback) {
       await options.onFallback();
     }
@@ -210,20 +246,24 @@ export async function safeRelinkAssetWithFallback(options: SafeRelinkOptions): P
 
   try {
     const data = await kernelApi.relinkAsset(oldCleanPath, newCleanPath);
-    isRelinkAssetSupported = true;
+    relinkSupportState = "supported";
+
+    if (!data?.updated) {
+      if (options.onFallback) {
+        await options.onFallback();
+      }
+      return { method: "block-fallback", relinkedCount: 1 };
+    }
+
     return {
       method: "relink",
-      relinkedCount: data.updated || 1,
+      relinkedCount: data.updated,
     };
   }
   catch (error) {
-    const errorMsg = error instanceof Error ? error.message : String(error);
-    const isUnsupported = errorMsg.includes("404")
-      || errorMsg.toLowerCase().includes("not found")
-      || errorMsg.includes("-1");
-
-    if (isUnsupported) {
-      isRelinkAssetSupported = false;
+    // 仅在尚未探测确认支持时，才允许因 404 / Not Found 迁移到不支持终态
+    if (relinkSupportState === "unknown" && isRelinkEndpointUnsupportedError(error)) {
+      relinkSupportState = "unsupported";
     }
 
     if (options.onFallback) {

@@ -212,5 +212,82 @@ describe("kernel asset relink service", () => {
       expect(fallbackFn).toHaveBeenCalledTimes(1);
       expect(fetchSyncPost).not.toHaveBeenCalled();
     });
+
+    test("does not lock state to unsupported on generic -1 errors or filenames containing -1", async () => {
+      vi.mocked(fetchSyncPost).mockResolvedValueOnce({
+        code: -1,
+        data: null,
+        msg: "asset-1.png relink failed with code -1",
+      } as any);
+
+      const fallbackFn = vi.fn().mockResolvedValue(undefined);
+      const firstResult = await safeRelinkAssetWithFallback({
+        blockId: "b-1",
+        newAssetPath: "assets/new.webp",
+        oldSrc: "assets/asset-1.png",
+        onFallback: fallbackFn,
+      });
+
+      expect(firstResult).toEqual({ method: "block-fallback", relinkedCount: 1 });
+      expect(fallbackFn).toHaveBeenCalledTimes(1);
+      expect(getRelinkSupportStateForTesting()).toBeNull();
+
+      vi.mocked(fetchSyncPost).mockResolvedValueOnce({
+        code: 0,
+        data: { references: [], updated: 2 },
+        msg: "",
+      } as any);
+
+      const secondResult = await safeRelinkAssetWithFallback({
+        blockId: "b-2",
+        newAssetPath: "assets/new2.webp",
+        oldSrc: "assets/old2.png",
+        onFallback: fallbackFn,
+      });
+
+      expect(secondResult).toEqual({ method: "relink", relinkedCount: 2 });
+      expect(getRelinkSupportStateForTesting()).toBe(true);
+    });
+
+    test("never downgrades confirmed supported state back to unsupported", async () => {
+      setRelinkSupportStateForTesting(true);
+      vi.mocked(fetchSyncPost).mockResolvedValueOnce({
+        code: 404,
+        data: null,
+        msg: "404 page not found",
+      } as any);
+
+      const fallbackFn = vi.fn().mockResolvedValue(undefined);
+      const result = await safeRelinkAssetWithFallback({
+        blockId: "b-1",
+        newAssetPath: "assets/new.webp",
+        oldSrc: "assets/old.png",
+        onFallback: fallbackFn,
+      });
+
+      expect(result).toEqual({ method: "block-fallback", relinkedCount: 1 });
+      expect(fallbackFn).toHaveBeenCalledTimes(1);
+      expect(getRelinkSupportStateForTesting()).toBe(true);
+    });
+
+    test("falls back to block update when relink succeeds with 0 updated references", async () => {
+      vi.mocked(fetchSyncPost).mockResolvedValueOnce({
+        code: 0,
+        data: { references: [], updated: 0 },
+        msg: "",
+      } as any);
+
+      const fallbackFn = vi.fn().mockResolvedValue(undefined);
+      const result = await safeRelinkAssetWithFallback({
+        blockId: "b-1",
+        newAssetPath: "assets/new.webp",
+        oldSrc: "assets/unsaved.png",
+        onFallback: fallbackFn,
+      });
+
+      expect(result).toEqual({ method: "block-fallback", relinkedCount: 1 });
+      expect(fallbackFn).toHaveBeenCalledTimes(1);
+      expect(getRelinkSupportStateForTesting()).toBe(true);
+    });
   });
 });
