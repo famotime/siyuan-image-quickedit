@@ -135,6 +135,15 @@ export class MenuController {
         insertCommandIds: enabledInsertCommands,
         onBindImageSummaryLabel: element => this.hydrateDocumentImageSummary(element, docId, domTargets, getTargets()),
         onCommandClick: (commandId, mode) => (async () => {
+          if (this.deps.execution.getState() === "disposed") {
+            return;
+          }
+
+          if (this.deps.execution.isBusy()) {
+            this.showMessage("图片快剪正在处理，请等待当前任务完成。", 4000, "error");
+            return;
+          }
+
           let targets: ImageTarget[] = [];
           try {
             targets = await getTargets();

@@ -46,9 +46,11 @@ const PROGRESS_MESSAGE_ID = "siyuan-image-quickedit-progress";
 const LOCAL_EDITOR_REFRESH_DELAY_MS = 200;
 
 export type ShowMessageFn = typeof defaultShowMessage;
+export type ExecutionState = "idle" | "running" | "disposed";
 
 export interface ExecutionControllerDeps {
   getSettings: () => PluginSettings;
+  onContentMutated?: () => void;
   showMessage?: ShowMessageFn;
 }
 
@@ -73,30 +75,64 @@ type SingleImageTask =
 
 export class ExecutionController {
   private readonly previewRefresher = createLocalEditorPreviewRefresher();
-  private isProcessing = false;
+  private activeAbortController: AbortController | null = null;
+  private state: ExecutionState = "idle";
 
   constructor(private readonly deps: ExecutionControllerDeps) {}
+
+  public getState(): ExecutionState {
+    return this.state;
+  }
+
+  public isBusy(): boolean {
+    return this.state === "running";
+  }
 
   private showMessage(...args: Parameters<ShowMessageFn>): ReturnType<ShowMessageFn> {
     return (this.deps.showMessage ?? defaultShowMessage)(...args);
   }
 
+  private isAborted(): boolean {
+    return this.state === "disposed" || Boolean(this.activeAbortController?.signal.aborted);
+  }
+
+  private throwIfAborted(): void {
+    if (this.isAborted()) {
+      throw new Error("任务已随插件卸载而中止。");
+    }
+  }
+
   public launchExclusive(task: () => Promise<unknown>): boolean {
-    if (this.isProcessing) {
+    if (this.state === "disposed") {
+      return false;
+    }
+
+    if (this.state === "running") {
       this.showMessage("图片快剪正在处理，请等待当前任务完成。", 4000, "error");
       return false;
     }
 
-    this.isProcessing = true;
+    this.state = "running";
+    const abortController = new AbortController();
+    this.activeAbortController = abortController;
+
     void (async () => {
       try {
         await task();
       }
       catch (error) {
-        console.error("[siyuan-image-quickedit] Unexpected task failure", error);
+        if (this.state !== "disposed") {
+          console.error("[siyuan-image-quickedit] Unexpected task failure", error);
+        }
       }
       finally {
-        this.isProcessing = false;
+        if (this.activeAbortController === abortController) {
+          this.activeAbortController = null;
+        }
+        // 已进入 disposed 终态后绝不能回退为 idle
+        if (this.state === "running") {
+          this.state = "idle";
+        }
       }
     })();
     return true;
@@ -105,17 +141,25 @@ export class ExecutionController {
   public async tryRunExclusiveAsync<T>(
     task: () => Promise<T>,
   ): Promise<{ started: true; value: T } | { started: false }> {
-    if (this.isProcessing) {
+    if (this.state !== "idle") {
       return { started: false };
     }
 
-    this.isProcessing = true;
+    this.state = "running";
+    const abortController = new AbortController();
+    this.activeAbortController = abortController;
+
     try {
       const value = await task();
       return { started: true, value };
     }
     finally {
-      this.isProcessing = false;
+      if (this.activeAbortController === abortController) {
+        this.activeAbortController = null;
+      }
+      if (this.state === "running") {
+        this.state = "idle";
+      }
     }
   }
 
@@ -180,7 +224,9 @@ export class ExecutionController {
           editorPath,
           imagePath: editSession.imagePath,
         });
+        this.throwIfAborted();
         await this.delay(LOCAL_EDITOR_REFRESH_DELAY_MS);
+        this.throwIfAborted();
 
         await commitLocalEditorEditSession(editSession);
       }
@@ -188,8 +234,16 @@ export class ExecutionController {
         await cleanupLocalEditorEditSession(editSession);
       }
 
+      if (this.isAborted()) {
+        return;
+      }
+
+      this.deps.onContentMutated?.();
       this.reportProgress("本地图片编辑：正在刷新图片");
       const refreshedCount = await this.refreshEditedImages(imageSource.filePath, dataDir);
+      if (this.isAborted()) {
+        return;
+      }
       this.showMessage(
         refreshedCount > 0
           ? `本地图片编辑完成，已刷新 ${refreshedCount} 张图片。`
@@ -199,6 +253,9 @@ export class ExecutionController {
       );
     }
     catch (error) {
+      if (this.isAborted()) {
+        return;
+      }
       this.showMessage(error instanceof Error ? error.message : String(error), 6000, "error");
     }
   }
@@ -236,6 +293,7 @@ export class ExecutionController {
           this.deps.getSettings().documentBatchSkipOptions,
         );
       },
+      signal: this.activeAbortController?.signal,
       targets: indexedTargets.map((target, index) => ({
         id: target.executionId,
         label: `第 ${index + 1} 张图片`,
@@ -251,20 +309,26 @@ export class ExecutionController {
       return total + Math.max(0, success.originalBytes - success.outputBytes);
     }, 0);
 
-    const summaryMessage = buildBatchResultMessage({
-      failureCount: result.failures.length,
-      mode,
-      processedCount: targets.length,
-      savedBytes,
-      skippedCount,
-      successCount: actualSuccessCount,
-    });
+    if (actualSuccessCount > 0) {
+      this.deps.onContentMutated?.();
+    }
 
-    this.showMessage(
-      summaryMessage,
-      7000,
-      result.failures.length ? "error" : "info",
-    );
+    if (!result.aborted && !this.isAborted()) {
+      const summaryMessage = buildBatchResultMessage({
+        failureCount: result.failures.length,
+        mode,
+        processedCount: targets.length,
+        savedBytes,
+        skippedCount,
+        successCount: actualSuccessCount,
+      });
+
+      this.showMessage(
+        summaryMessage,
+        7000,
+        result.failures.length ? "error" : "info",
+      );
+    }
 
     return {
       failureCount: result.failures.length,
@@ -291,11 +355,13 @@ export class ExecutionController {
 
       this.reportProgress("图片合并：正在生成拼接结果");
       const merged = await mergeSuperBlockImages(targets, settings.superBlockMergeOptions);
+      this.throwIfAborted();
 
       this.reportProgress("图片合并：正在上传处理结果");
       const assetPath = await uploadAsset(new File([merged.output.blob], merged.fileName, {
         type: "image/webp",
       }));
+      this.throwIfAborted();
 
       if (settings.superBlockMergeBackupEnabled) {
         this.reportProgress("图片合并：正在备份原超级块");
@@ -303,6 +369,7 @@ export class ExecutionController {
           mergedMarkdown: `![图片合并](${assetPath})`,
           superBlockId,
         });
+        this.deps.onContentMutated?.();
 
         if (result.moveFailed) {
           this.showMessage(
@@ -319,10 +386,14 @@ export class ExecutionController {
 
       this.reportProgress("图片合并：正在插入结果块");
       await insertMarkdownAfterBlock(superBlockId, `![图片合并](${assetPath})`);
+      this.deps.onContentMutated?.();
 
       this.showMessage("图片合并完成，结果已插入到超级块下方。", 6000, "info");
     }
     catch (error) {
+      if (this.isAborted()) {
+        return;
+      }
       this.showMessage(error instanceof Error ? error.message : String(error), 6000, "error");
     }
   }
@@ -332,6 +403,9 @@ export class ExecutionController {
   }
 
   public dispose(): void {
+    this.state = "disposed";
+    this.activeAbortController?.abort();
+    this.activeAbortController = null;
     this.previewRefresher.dispose();
   }
 
@@ -382,11 +456,13 @@ export class ExecutionController {
     mode: DocumentBatchMode,
     progressLabel: string,
   ): Promise<TargetExecutionResult> {
+    this.throwIfAborted();
     this.reportProgress(`${progressLabel}：正在上传处理结果`);
     const file = new File([prepared.output.blob], prepared.fileName, {
       type: "image/webp",
     });
     const assetPath = await uploadAsset(file);
+    this.throwIfAborted();
 
     if (mode === "replace") {
       this.reportProgress(`${progressLabel}：正在替换原图`);
@@ -401,6 +477,7 @@ export class ExecutionController {
           await updateMarkdownBlock(target.blockId, updatedMarkdown);
         },
       });
+      this.deps.onContentMutated?.();
 
       const summary = relinkResult.method === "relink"
         ? `${prepared.commandLabel}已完成全局替换（更新 ${relinkResult.relinkedCount} 处引用）`
@@ -427,6 +504,7 @@ export class ExecutionController {
         throw insertError;
       }
     }
+    this.deps.onContentMutated?.();
 
     return {
       originalBytes: prepared.original.bytes,

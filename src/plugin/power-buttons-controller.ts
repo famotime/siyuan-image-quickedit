@@ -73,6 +73,18 @@ export class PowerButtonsController {
     commandId: string,
     context: PowerButtonsInvokeContext,
   ): Promise<PowerButtonsInvokeResult> {
+    if (this.deps.execution.getState() === "disposed") {
+      return {
+        errorCode: "provider-unavailable",
+        message: "图片快剪插件已卸载，无法执行命令。",
+        ok: false,
+      };
+    }
+
+    if (this.deps.execution.isBusy()) {
+      return BUSY_ERROR_RESULT;
+    }
+
     const command = parsePublicPowerButtonsCommandId(commandId);
     if (!command) {
       return {

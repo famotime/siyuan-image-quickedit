@@ -77,3 +77,27 @@ test("runTargetsSequentially preserves per-target summary payloads for batch agg
     },
   ]);
 });
+
+test("runTargetsSequentially stops remaining targets when AbortSignal aborts mid-batch", async () => {
+  const controller = new AbortController();
+  const executed: string[] = [];
+
+  const result = await runTargetsSequentially({
+    commandId: "compress-50",
+    runTarget: async (target) => {
+      executed.push(target.id);
+      controller.abort();
+      return { ok: true };
+    },
+    signal: controller.signal,
+    targets: [
+      { id: "image-1", label: "第一张" },
+      { id: "image-2", label: "第二张" },
+      { id: "image-3", label: "第三张" },
+    ],
+  });
+
+  expect(result.aborted).toBe(true);
+  expect(executed).toEqual(["image-1"]);
+  expect(result.successes).toHaveLength(1);
+});

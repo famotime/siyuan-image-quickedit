@@ -218,3 +218,62 @@ test("MenuController caches inspected image info across consecutive menu opening
     ]),
   }));
 });
+
+test("ExecutionController dispose moves to terminal disposed state and blocks future runs", async () => {
+  const showMessage = vi.fn();
+  const controller = new ExecutionController({
+    getSettings: () => mergeSettings(),
+    showMessage,
+  });
+
+  expect(controller.getState()).toBe("idle");
+  expect(controller.isBusy()).toBe(false);
+
+  let releaseInFlight!: () => void;
+  controller.launchExclusive(() => new Promise<void>((resolve) => {
+    releaseInFlight = resolve;
+  }));
+  expect(controller.getState()).toBe("running");
+  expect(controller.isBusy()).toBe(true);
+
+  controller.dispose();
+  expect(controller.getState()).toBe("disposed");
+  expect(controller.isBusy()).toBe(false);
+
+  // 即使在途任务结束，终态 disposed 也不应回退为 idle
+  releaseInFlight();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(controller.getState()).toBe("disposed");
+
+  expect(controller.launchExclusive(async () => {})).toBe(false);
+  expect(await controller.tryRunExclusiveAsync(async () => "nope")).toEqual({ started: false });
+  expect(showMessage).not.toHaveBeenCalled();
+});
+
+test("PowerButtonsController rejects invocations after ExecutionController is disposed", async () => {
+  const execution = new ExecutionController({
+    getSettings: () => mergeSettings(),
+    showMessage: vi.fn(),
+  });
+  const confirmFn = vi.fn();
+  const pbController = new PowerButtonsController({
+    confirm: confirmFn,
+    execution,
+    getActiveEditor: () => undefined,
+  });
+
+  execution.dispose();
+  const result = await pbController.invokeCommand("current-document.replace.compress-50", {
+    docId: "doc-1",
+    sourcePlugin: "siyuan-power-buttons",
+    trigger: "button-click",
+  });
+
+  expect(confirmFn).not.toHaveBeenCalled();
+  expect(result).toEqual({
+    errorCode: "provider-unavailable",
+    message: "图片快剪插件已卸载，无法执行命令。",
+    ok: false,
+  });
+});
