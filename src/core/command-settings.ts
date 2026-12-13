@@ -64,11 +64,6 @@ export interface PluginSettings {
   documentBatchSkipOptions: DocumentBatchSkipOptions;
 }
 
-export type CommandMenuSettingKey =
-  | "imageMenuCommands"
-  | "documentInsertMenuCommands"
-  | "documentReplaceMenuCommands";
-
 type LegacyPluginSettings = Partial<Omit<PluginSettings, "superBlockMergeOptions" | "documentBatchSkipOptions">> & {
   documentMenuCommands?: Partial<CommandToggleMap>;
   superBlockMergeOptions?: Partial<SuperBlockMergeOptions>;

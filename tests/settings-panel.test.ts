@@ -66,30 +66,39 @@ test("createImageMenuToggleGroup includes add-border, super block merge, notific
   expect(getSettings().showImageInfoNotification).toBe(false);
 });
 
-test("createCommandToggleGroup supports selectAll, unselectAll, and reset defaults", () => {
-  const { builders, getSettings } = createPanelHarness();
-  const wrapper = builders.createCommandToggleGroup("documentInsertMenuCommands");
+test("createImageMenuToggleGroup supports selectAll, unselectAll, and reset defaults in a single persist call", () => {
+  const { builders, getSettings, persistSpy } = createPanelHarness();
+  const wrapper = builders.createImageMenuToggleGroup();
   const toolBtns = Array.from(wrapper.querySelectorAll(".image-quickedit-tool-btn")) as HTMLButtonElement[];
   const selectAllBtn = toolBtns.find(btn => btn.textContent === "全选");
   const unselectAllBtn = toolBtns.find(btn => btn.textContent === "取消全选");
   const resetBtn = toolBtns.find(btn => btn.textContent === "恢复默认");
+  const cardCheckboxes = Array.from(wrapper.querySelectorAll<HTMLInputElement>(".image-quickedit-setting-card input[type='checkbox']"));
 
   selectAllBtn?.click();
-  const checkboxes = Array.from(wrapper.querySelectorAll<HTMLInputElement>("input[type='checkbox']"));
-  expect(checkboxes.every(cb => cb.checked)).toBe(true);
-  expect(getSettings().documentInsertMenuCommands["add-border"]).toBe(true);
+  expect(cardCheckboxes.every(cb => cb.checked)).toBe(true);
+  expect(getSettings().imageMenuCommands["compress-75"]).toBe(true);
+  expect(getSettings().showAddImageBorderMenuItem).toBe(true);
+  expect(getSettings().showSuperBlockMergeMenuItem).toBe(true);
+  expect(persistSpy).toHaveBeenCalledTimes(1);
 
   unselectAllBtn?.click();
-  expect(checkboxes.every(cb => !cb.checked)).toBe(true);
-  expect(getSettings().documentInsertMenuCommands["convert-webp"]).toBe(false);
+  expect(cardCheckboxes.every(cb => !cb.checked)).toBe(true);
+  expect(getSettings().imageMenuCommands["convert-webp"]).toBe(false);
+  expect(getSettings().showAddImageBorderMenuItem).toBe(false);
+  expect(getSettings().showSuperBlockMergeMenuItem).toBe(false);
+  expect(persistSpy).toHaveBeenCalledTimes(2);
 
   resetBtn?.click();
-  expect(checkboxes[checkboxes.length - 1]?.checked).toBe(false);
-  expect(getSettings().documentInsertMenuCommands["convert-webp"]).toBe(true);
+  expect(getSettings().imageMenuCommands["convert-webp"]).toBe(true);
+  expect(getSettings().imageMenuCommands["compress-75"]).toBe(false);
+  expect(getSettings().showAddImageBorderMenuItem).toBe(false);
+  expect(getSettings().showSuperBlockMergeMenuItem).toBe(true);
+  expect(persistSpy).toHaveBeenCalledTimes(3);
 });
 
 test("createDocumentBatchMenuToggleGroup manages insert/replace toggles and skip options panel", () => {
-  const { builders, getSettings } = createPanelHarness();
+  const { builders, getSettings, persistSpy } = createPanelHarness();
   const wrapper = builders.createDocumentBatchMenuToggleGroup();
   const cards = Array.from(wrapper.querySelectorAll(".image-quickedit-batch-card")) as HTMLElement[];
   expect(cards).toHaveLength(6);
@@ -136,7 +145,9 @@ test("createDocumentBatchMenuToggleGroup manages insert/replace toggles and skip
     minDimensionPx: 80,
   });
 
+  persistSpy.mockClear();
   buttons.find(b => b.textContent === "恢复默认")?.click();
+  expect(persistSpy).toHaveBeenCalledTimes(1);
   expect(getSettings().documentBatchSkipOptions).toEqual({
     enabled: true,
     minSizeKb: 300,

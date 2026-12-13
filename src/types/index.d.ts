@@ -7,26 +7,6 @@
  */
 type DocumentId = string;
 type BlockId = string;
-type NotebookId = string;
-type PreviousID = BlockId;
-type ParentID = BlockId | DocumentId;
-
-type Notebook = {
-  id: NotebookId;
-  name: string;
-  icon: string;
-  sort: number;
-  closed: boolean;
-};
-
-type NotebookConf = {
-  name: string;
-  closed: boolean;
-  refCreateSavePath: string;
-  createDocNameTemplate: string;
-  dailyNoteSavePath: string;
-  dailyNoteTemplatePath: string;
-};
 
 type BlockType =
   | "d"
@@ -102,17 +82,13 @@ type Block = {
   updated: string;
 };
 
-type doOperation = {
-  action: string;
-  data: string;
-  id: BlockId;
-  parentID: BlockId | DocumentId;
-  previousID: BlockId;
-  retData: null;
-};
-
 interface Window {
   siyuan: {
+    config?: {
+      system?: {
+        dataDir?: string;
+      };
+    };
     notebooks: any;
     menus: any;
     dialogs: any;
@@ -122,17 +98,4 @@ interface Window {
     ws: any;
     languages: any;
   };
-}
-
-
-enum SyFrontendTypes {
-  // 桌面端
-  'desktop' = 'desktop',
-  'desktop-window' = 'desktop-window',
-  // 移动端
-  'mobile' = 'mobile',
-  // 浏览器 - 桌面端
-  'browser-desktop' = 'browser-desktop',
-  // 浏览器 - 移动端
-  'browser-mobile' = 'browser-mobile',
 }

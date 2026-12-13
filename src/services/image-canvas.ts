@@ -48,7 +48,7 @@ export interface InspectedImageTarget {
   original: ImageMetadata;
 }
 
-export const QUALITY_STEPS = [0.92, 0.86, 0.78, 0.7, 0.62, 0.54, 0.46, 0.38, 0.3];
+export const QUALITY_STEPS = [0.92, 0.86, 0.78, 0.7];
 export const MAX_NATURAL_WIDTH = 1920;
 
 export function clampScale(scale: number): number {
@@ -93,20 +93,26 @@ async function detectColorDepth(bitmap: ImageBitmap, mimeType: string): Promise<
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.min(64, bitmap.width));
   canvas.height = Math.max(1, Math.min(64, bitmap.height));
-  const context = canvas.getContext("2d", { willReadFrequently: true });
-  if (!context) {
+  try {
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) {
+      return 24;
+    }
+
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const imageData = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    for (let index = 3; index < imageData.length; index += 4) {
+      if (imageData[index] < 255) {
+        return 32;
+      }
+    }
+
     return 24;
   }
-
-  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  const imageData = context.getImageData(0, 0, canvas.width, canvas.height).data;
-  for (let index = 3; index < imageData.length; index += 4) {
-    if (imageData[index] < 255) {
-      return 32;
-    }
+  finally {
+    canvas.width = 0;
+    canvas.height = 0;
   }
-
-  return 24;
 }
 
 export async function inspectImageTarget(target: ImageTarget): Promise<InspectedImageTarget> {

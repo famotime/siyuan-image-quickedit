@@ -277,7 +277,7 @@ async function getNodeBuiltin<T>(specifier: string): Promise<T> {
     return builtinModule;
   }
 
-  const dynamicImport = Function("specifier", "return import(specifier)") as (specifier: string) => Promise<T>;
+  const dynamicImport = new Function("specifier", "return import(specifier)") as (specifier: string) => Promise<T>; // eslint-disable-line no-new-func
   return dynamicImport(specifier);
 }
 
@@ -312,5 +312,5 @@ function getNodeRequire(): NodeRequire | null {
     return maybeRequire;
   }
 
-  return Function("return typeof require !== 'undefined' ? require : null;")() as NodeRequire | null;
+  return (new Function("return typeof require !== 'undefined' ? require : null;")()) as NodeRequire | null; // eslint-disable-line no-new-func
 }

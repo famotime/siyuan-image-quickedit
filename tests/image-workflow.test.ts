@@ -115,7 +115,7 @@ test("prepareProcessedImage returns skipped result when image meets skip conditi
   })));
 
   const result = await prepareProcessedImage(
-    { alt: "demo", blockId: "b1", displayHeight: 60, displayWidth: 60, src: "/assets/demo.png" },
+    { blockId: "b1", displayHeight: 60, displayWidth: 60, src: "/assets/demo.png" },
     "convert-webp",
     "comprehensive",
     undefined,
@@ -141,7 +141,7 @@ test("addBorderToImageTarget returns skipped result when image meets skip condit
   })));
 
   const result = await addBorderToImageTarget(
-    { alt: "demo", blockId: "b1", displayHeight: 80, displayWidth: 80, src: "/assets/demo.png" },
+    { blockId: "b1", displayHeight: 80, displayWidth: 80, src: "/assets/demo.png" },
     undefined,
     { enabled: true, minSizeKb: 500, minDimensionPx: 100 },
   );
@@ -207,7 +207,7 @@ test("prepareProcessedImage searches binary quality bounds for resolution-first 
   }) as typeof document.createElement);
 
   const resFirst = await prepareProcessedImage(
-    { alt: "demo", blockId: "b-1", displayHeight: 300, displayWidth: 400, src: "/assets/big.png" },
+    { blockId: "b-1", displayHeight: 300, displayWidth: 400, src: "/assets/big.png" },
     "compress-50",
     "resolution-first",
   );
@@ -218,7 +218,7 @@ test("prepareProcessedImage searches binary quality bounds for resolution-first 
   }
 
   const colorFirst = await prepareProcessedImage(
-    { alt: "demo", blockId: "b-2", displayHeight: 300, displayWidth: 400, src: "/assets/big.png" },
+    { blockId: "b-2", displayHeight: 300, displayWidth: 400, src: "/assets/big.png" },
     "compress-10",
     "color-first",
   );
@@ -269,7 +269,7 @@ test("prepareProcessedImage evaluates MIN_COMPRESSION_QUALITY boundary and reuse
   }) as typeof document.createElement);
 
   const result = await prepareProcessedImage(
-    { alt: "demo", blockId: "b-fallback", displayHeight: 100, displayWidth: 100, src: "/assets/hard.png" },
+    { blockId: "b-fallback", displayHeight: 100, displayWidth: 100, src: "/assets/hard.png" },
     "compress-10",
     "resolution-first",
   );

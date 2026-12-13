@@ -19,13 +19,13 @@ type PowerButtonsInvokeErrorCode =
   | 'execution-failed';
 
 export interface PowerButtonsResultSummary {
-  label?: string
-  processedCount?: number
-  successCount?: number
-  failureCount?: number
-  savedBytes?: number
-  originalBytes?: number
-  outputBytes?: number
+  label?: string;
+  processedCount?: number;
+  successCount?: number;
+  failureCount?: number;
+  savedBytes?: number;
+  originalBytes?: number;
+  outputBytes?: number;
 }
 
 export type PowerButtonsInvokeResult =

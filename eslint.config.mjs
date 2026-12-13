@@ -1,60 +1,73 @@
 import antfu from '@antfu/eslint-config'
-import perfectionist from 'eslint-plugin-perfectionist'
-import i18nPlugin from './src/utils/eslint/i18n-validate-keys.mjs'
 
 export default antfu(
   {
     type: 'lib',
     stylistic: {
-      indent: 2, // 4, or 'tab'
-      quotes: 'single', // or 'double'
+      indent: 2,
+      quotes: 'single',
+      semi: true,
     },
 
-    vue: true,
     typescript: true,
-
-    formatters: true,
+    markdown: false,
+    yaml: false,
+    jsonc: false,
 
     ignores: [
       'dist',
       'node_modules',
+      'developer_docs',
+      'docs',
     ],
   },
   {
     files: [
-      'src/**/*.vue',
+      '*.mjs',
+      '*.js',
+      '*.ts',
+      'scripts/**/*.mjs',
     ],
     rules: {
+      'style/semi': 'off',
     },
   },
   {
-    files: [
-      'src/**/*.ts',
-    ],
     rules: {
-    },
-  },
-  {
-    rules: {
-      'antfu/top-level-function': 'off',
+      'antfu/consistent-list-newline': 'off',
       'antfu/if-newline': 'off',
+      'antfu/top-level-function': 'off',
 
       'eqeqeq': 'off',
-
       'no-console': 'off',
       'no-empty': 'off',
 
-      'object-curly-newline': ['error', {
-        multiline: true,
-        minProperties: 2,
-        consistent: true,
-      }],
-      'object-property-newline': ['error', {
-        allowAllPropertiesOnSameLine: false,
-      }],
+      'import/consistent-type-specifier-style': 'off',
+      'import/first': 'off',
+      'node/prefer-global/process': 'off',
+      'perfectionist/sort-imports': 'off',
+      'perfectionist/sort-named-imports': 'off',
+
+      'regexp/no-super-linear-backtracking': 'warn',
+      'regexp/no-unused-capturing-group': 'warn',
+      'regexp/optimal-quantifier-concatenation': 'warn',
+      'regexp/use-ignore-case': 'off',
 
       'style/arrow-parens': ['warn', 'always'],
       'style/brace-style': 'off',
+      'style/comma-dangle': ['error', 'always-multiline'],
+      'style/indent': 'off',
+      'style/indent-binary-ops': 'off',
+      'style/member-delimiter-style': ['error', {
+        multiline: {
+          delimiter: 'semi',
+          requireLast: true,
+        },
+        singleline: {
+          delimiter: 'semi',
+          requireLast: false,
+        },
+      }],
       'style/no-multiple-empty-lines': ['warn', {
         max: 7,
       }],
@@ -66,63 +79,21 @@ export default antfu(
       'style/padded-blocks': 'off',
       'style/quotes': 'off',
 
+      'test/consistent-test-it': 'off',
+      'test/prefer-lowercase-title': 'off',
+
+      'ts/consistent-type-definitions': 'off',
       'ts/consistent-type-imports': 'off',
       'ts/explicit-function-return-type': 'off',
+      'ts/method-signature-style': 'off',
       'ts/no-require-imports': 'off',
-      'ts/no-use-before-define': 'warn',
+      'ts/no-use-before-define': 'off',
       'ts/prefer-literal-enum-member': 'off',
       'ts/strict-boolean-expressions': 'off',
 
-      'unused-imports/no-unused-vars': 'warn',
-      'unused-imports/no-unused-imports': 'warn',
       'unicorn/prefer-dom-node-text-content': 'off',
-
-      'format/prettier': 'off',
-
-      'regexp/optimal-quantifier-concatenation': 'warn',
-      'regexp/no-super-linear-backtracking': 'warn',
-      'regexp/no-unused-capturing-group': 'warn',
-
-      'style/comma-dangle': ['error', 'always-multiline'],
-
-      'vue/block-order': ['warn', {
-        order: ['template', 'script', 'style'],
-      }],
-      'vue/block-tag-newline': 'off',
-
-      'vue/eqeqeq': ['warn', 'smart'],
-
-      'vue/first-attribute-linebreak': ['warn', {
-        multiline: 'below',
-      }],
-      "vue/no-mutating-props": ["error", {
-        shallowOnly: true,
-      }],
-      'vue/max-attributes-per-line': ['error', {
-        singleline: {
-          max: 1,
-        },
-        multiline: {
-          max: 1,
-        },
-      }],
-      'vue/attribute-hyphenation': 'off',
-      'vue/v-on-event-hyphenation': 'off',
-
-      'vue/html-self-closing': 'off',
-      'vue/multiline-html-element-content-newline': 'off',
-
-      'vue/valid-template-root': 'off',
-
-      'vue/object-curly-newline': ['error', {
-        multiline: true,
-        minProperties: 2,
-        consistent: true,
-      }],
-      'vue/object-property-newline': ['error', {
-        allowAllPropertiesOnSameLine: false,
-        allowMultiplePropertiesPerLine: true,
-      }],
+      'unused-imports/no-unused-imports': 'warn',
+      'unused-imports/no-unused-vars': 'warn',
     },
   },
 )

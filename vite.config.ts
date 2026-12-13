@@ -1,6 +1,4 @@
-/* eslint-disable node/prefer-global/process */
 import { resolve } from "node:path"
-import vue from "@vitejs/plugin-vue"
 import fg from "fast-glob"
 import minimist from "minimist"
 import livereload from "rollup-plugin-livereload"
@@ -20,14 +18,18 @@ export default defineConfig(({
   console.log('mode=>', mode)
   const env = loadEnv(mode, process.cwd())
   const {
+    VITE_DEV_DIST_DIR,
     VITE_SIYUAN_WORKSPACE_PATH,
   } = env
   console.log('env=>', env)
 
 
   const siyuanWorkspacePath = VITE_SIYUAN_WORKSPACE_PATH
+  const customDevDistDir = VITE_DEV_DIST_DIR?.trim()
   let devDistDir = './dev'
-  if (!siyuanWorkspacePath) {
+  if (customDevDistDir) {
+    devDistDir = customDevDistDir
+  } else if (!siyuanWorkspacePath) {
     console.log("\nSiyuan workspace path is not set.")
   } else {
     console.log(`\nSiyuan workspace path is set:\n${siyuanWorkspacePath}`)
@@ -56,7 +58,6 @@ export default defineConfig(({
     },
 
     plugins: [
-      vue(),
       viteStaticCopy({
         targets: [
           {

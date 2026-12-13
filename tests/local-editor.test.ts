@@ -2,8 +2,7 @@
 import { mkdtemp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { expect, test } from "vitest";
-import { afterEach, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import {
   cleanupLocalEditorEditSession,

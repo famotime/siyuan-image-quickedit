@@ -10,9 +10,10 @@ import {
   normalizeHexColor,
   normalizeNonNegativeInteger,
   type CommandId,
-  type CommandMenuSettingKey,
+  type CommandToggleMap,
   type CompressionStrategy,
   type DocumentBatchCommandId,
+  type DocumentBatchCommandToggleMap,
   type DocumentBatchSkipOptions,
   type PluginSettings,
   type SuperBlockMergeOptions,
@@ -24,7 +25,6 @@ export interface SettingsPanelContext {
 }
 
 export interface SettingsPanelBuilders {
-  createCommandToggleGroup: (settingKey: CommandMenuSettingKey) => HTMLElement;
   createCompressionStrategySelect: () => HTMLElement;
   createDocumentBatchMenuToggleGroup: () => HTMLElement;
   createImageMenuToggleGroup: () => HTMLElement;
@@ -67,19 +67,14 @@ function createToolButton(label: string, onClick: () => void): HTMLButtonElement
   return button;
 }
 
-function setCheckboxChecked(checkbox: HTMLInputElement | null | undefined, checked: boolean): void {
-  if (!checkbox || checkbox.checked === checked) {
-    return;
-  }
-
+function syncCheckboxVisual(checkbox: HTMLInputElement, checked: boolean): void {
   checkbox.checked = checked;
-  checkbox.dispatchEvent(new Event("change"));
+  const wrapper = checkbox.closest(".image-quickedit-setting-card, .image-quickedit-sub-checkbox");
+  wrapper?.classList.toggle("is-checked", checked);
 }
 
-function setCheckboxesChecked(checkboxes: Iterable<HTMLInputElement>, checked: boolean): void {
-  for (const checkbox of checkboxes) {
-    setCheckboxChecked(checkbox, checked);
-  }
+function buildToggleMap<TKey extends string>(keys: readonly TKey[], checked: boolean): Record<TKey, boolean> {
+  return Object.fromEntries(keys.map((key) => [key, checked])) as Record<TKey, boolean>;
 }
 
 function createSwitchOptionRow(options: {
@@ -120,13 +115,12 @@ function createSwitchOptionRow(options: {
 }
 
 export function createCardCheckboxOption(options: {
-  badge?: { text: string; type: "insert" | "replace" };
   checked: boolean;
   label: string;
   onChange: (checked: boolean) => void;
 }): HTMLLabelElement {
   const card = document.createElement("label");
-  card.className = `image-quickedit-setting-card image-quickedit-setting-option${options.checked ? " is-checked" : ""}`;
+  card.className = `image-quickedit-setting-card${options.checked ? " is-checked" : ""}`;
 
   const checkbox = document.createElement("input");
   checkbox.type = "checkbox";
@@ -140,13 +134,6 @@ export function createCardCheckboxOption(options: {
   title.textContent = options.label;
   content.appendChild(title);
 
-  if (options.badge) {
-    const badge = document.createElement("span");
-    badge.className = `image-quickedit-badge is-${options.badge.type}`;
-    badge.textContent = options.badge.text;
-    content.appendChild(badge);
-  }
-
   checkbox.addEventListener("change", () => {
     card.classList.toggle("is-checked", checkbox.checked);
     options.onChange(checkbox.checked);
@@ -156,12 +143,12 @@ export function createCardCheckboxOption(options: {
   return card;
 }
 
-export function createSettingParamNumberCol(options: {
+function createNumberInputColControl(options: {
   affix: string;
   initialValue: number;
   label: string;
   onChange: (value: number) => void;
-}): HTMLElement {
+}): { element: HTMLElement; syncValue: (value: number) => void } {
   const col = document.createElement("div");
   col.className = "image-quickedit-param-col";
 
@@ -201,7 +188,23 @@ export function createSettingParamNumberCol(options: {
 
   affixWrapper.append(input, affix);
   col.append(label, affixWrapper);
-  return col;
+  return {
+    element: col,
+    syncValue: (value: number) => {
+      const normalized = normalizeNonNegativeInteger(value, 0);
+      lastSavedValue = normalized;
+      input.value = String(normalized);
+    },
+  };
+}
+
+export function createSettingParamNumberCol(options: {
+  affix: string;
+  initialValue: number;
+  label: string;
+  onChange: (value: number) => void;
+}): HTMLElement {
+  return createNumberInputColControl(options).element;
 }
 
 export function createSettingColorPaletteRow(options: {
@@ -329,91 +332,6 @@ export function createSettingsPanelBuilders(context: SettingsPanelContext): Sett
     });
   };
 
-  const createCommandToggleGroup = (settingKey: CommandMenuSettingKey): HTMLElement => {
-    const wrapper = document.createElement("div");
-    wrapper.className = "image-quickedit-setting-group";
-
-    const isImageMenu = settingKey === "imageMenuCommands";
-    const commandIds = isImageMenu ? COMMAND_ORDER : DOCUMENT_BATCH_COMMAND_ORDER;
-    const grid = document.createElement("div");
-    grid.className = "image-quickedit-setting-grid";
-
-    const getCheckboxes = () => grid.querySelectorAll<HTMLInputElement>("input[type='checkbox']");
-
-    const toolbar = document.createElement("div");
-    toolbar.className = "image-quickedit-toolbar";
-    toolbar.append(
-      createToolButton("全选", () => setCheckboxesChecked(getCheckboxes(), true)),
-      createToolButton("取消全选", () => setCheckboxesChecked(getCheckboxes(), false)),
-      createToolButton("恢复默认", () => {
-        const defaults: Record<string, boolean> = isImageMenu
-          ? DEFAULT_SETTINGS.imageMenuCommands
-          : DEFAULT_SETTINGS[settingKey];
-        getCheckboxes().forEach((checkbox, idx) => {
-          const id = commandIds[idx];
-          if (id) {
-            setCheckboxChecked(checkbox, Boolean(defaults[id]));
-          }
-        });
-      }),
-    );
-
-    wrapper.append(toolbar, grid);
-
-    const settings = context.getSettings();
-    for (const commandId of commandIds) {
-      const isChecked = isImageMenu
-        ? settings.imageMenuCommands[commandId as CommandId]
-        : settings[settingKey][commandId as DocumentBatchCommandId];
-
-      let labelText = "";
-      let badgeInfo: { text: string; type: "insert" | "replace" } | undefined;
-
-      if (isImageMenu) {
-        labelText = COMMAND_DEFINITIONS[commandId as CommandId].label;
-      }
-      else if (settingKey === "documentInsertMenuCommands") {
-        const rawLabel = DOCUMENT_BATCH_COMMAND_DEFINITIONS[commandId as DocumentBatchCommandId].insertBatchLabel;
-        labelText = rawLabel.replace("（新增）", "");
-        badgeInfo = { text: "（新增）", type: "insert" };
-      }
-      else {
-        const rawLabel = DOCUMENT_BATCH_COMMAND_DEFINITIONS[commandId as DocumentBatchCommandId].replaceBatchLabel;
-        labelText = rawLabel.replace("（替换）", "");
-        badgeInfo = { text: "（替换）", type: "replace" };
-      }
-
-      const card = createCardCheckboxOption({
-        badge: badgeInfo,
-        checked: isChecked,
-        label: labelText,
-        onChange: (checked) => {
-          const current = context.getSettings();
-          if (isImageMenu) {
-            context.persistSettings({
-              imageMenuCommands: {
-                ...current.imageMenuCommands,
-                [commandId]: checked,
-              },
-            });
-            return;
-          }
-
-          context.persistSettings({
-            [settingKey]: {
-              ...current[settingKey],
-              [commandId]: checked,
-            },
-          });
-        },
-      });
-
-      grid.appendChild(card);
-    }
-
-    return wrapper;
-  };
-
   const createDocumentBatchMenuToggleGroup = (): HTMLElement => {
     const wrapper = document.createElement("div");
     wrapper.className = "image-quickedit-setting-group";
@@ -487,14 +405,14 @@ export function createSettingsPanelBuilders(context: SettingsPanelContext): Sett
     paramRow.className = "image-quickedit-param-row";
 
     const skipOptions = currentSettings.documentBatchSkipOptions;
-    const sizeCol = createSettingParamNumberCol({
+    const sizeColControl = createNumberInputColControl({
       affix: "KB",
       initialValue: skipOptions.minSizeKb,
       label: "文件大小小于",
       onChange: value => persistDocumentBatchSkipOptions({ minSizeKb: value }),
     });
 
-    const dimensionCol = createSettingParamNumberCol({
+    const dimensionColControl = createNumberInputColControl({
       affix: "px",
       initialValue: skipOptions.minDimensionPx,
       label: "宽或高之一小于",
@@ -502,8 +420,8 @@ export function createSettingsPanelBuilders(context: SettingsPanelContext): Sett
     });
 
     const updateDisabledState = (enabled: boolean) => {
-      sizeCol.querySelectorAll<HTMLInputElement>("input").forEach(input => (input.disabled = !enabled));
-      dimensionCol.querySelectorAll<HTMLInputElement>("input").forEach(input => (input.disabled = !enabled));
+      sizeColControl.element.querySelectorAll<HTMLInputElement>("input").forEach(input => (input.disabled = !enabled));
+      dimensionColControl.element.querySelectorAll<HTMLInputElement>("input").forEach(input => (input.disabled = !enabled));
       paramRow.style.opacity = enabled ? "1" : "0.5";
       paramRow.style.pointerEvents = enabled ? "auto" : "none";
     };
@@ -511,7 +429,7 @@ export function createSettingsPanelBuilders(context: SettingsPanelContext): Sett
     const skipSwitchRow = createSwitchOptionRow({
       checked: skipOptions.enabled,
       label: "跳过无需处理的图片",
-      labelClassName: "image-quickedit-switch-container image-quickedit-setting-option",
+      labelClassName: "image-quickedit-switch-container",
       onChange: (checked) => {
         persistDocumentBatchSkipOptions({ enabled: checked });
         updateDisabledState(checked);
@@ -525,43 +443,49 @@ export function createSettingsPanelBuilders(context: SettingsPanelContext): Sett
     skipHint.className = "image-quickedit-setting-hint";
     skipHint.textContent = "批量处理时，若图片文件大小小于设定值，或宽高之一小于设定值，则跳过不处理（设为 0 表示不限制）。";
 
-    paramRow.append(sizeCol, dimensionCol);
+    paramRow.append(sizeColControl.element, dimensionColControl.element);
     updateDisabledState(skipOptions.enabled);
     skipPanel.append(skipHeader, skipHint, paramRow);
+
+    const applyModeBatchToggle = (mode: "insert" | "replace", checked: boolean) => {
+      const checkboxes = mode === "insert" ? insertCheckboxes : replaceCheckboxes;
+      const settingKey = mode === "insert" ? "documentInsertMenuCommands" : "documentReplaceMenuCommands";
+      for (const checkbox of checkboxes) {
+        syncCheckboxVisual(checkbox, checked);
+      }
+      context.persistSettings({
+        [settingKey]: buildToggleMap(DOCUMENT_BATCH_COMMAND_ORDER, checked) as DocumentBatchCommandToggleMap,
+      });
+    };
 
     const toolbar = document.createElement("div");
     toolbar.className = "image-quickedit-toolbar";
     toolbar.append(
-      createToolButton("全选新增", () => setCheckboxesChecked(insertCheckboxes, true)),
-      createToolButton("清空新增", () => setCheckboxesChecked(insertCheckboxes, false)),
-      createToolButton("全选替换", () => setCheckboxesChecked(replaceCheckboxes, true)),
-      createToolButton("清空替换", () => setCheckboxesChecked(replaceCheckboxes, false)),
+      createToolButton("全选新增", () => applyModeBatchToggle("insert", true)),
+      createToolButton("清空新增", () => applyModeBatchToggle("insert", false)),
+      createToolButton("全选替换", () => applyModeBatchToggle("replace", true)),
+      createToolButton("清空替换", () => applyModeBatchToggle("replace", false)),
       createToolButton("恢复默认", () => {
         for (const checkbox of insertCheckboxes) {
           const id = checkbox.dataset.commandId as DocumentBatchCommandId;
-          setCheckboxChecked(checkbox, Boolean(DEFAULT_SETTINGS.documentInsertMenuCommands[id]));
+          syncCheckboxVisual(checkbox, Boolean(DEFAULT_SETTINGS.documentInsertMenuCommands[id]));
         }
         for (const checkbox of replaceCheckboxes) {
           const id = checkbox.dataset.commandId as DocumentBatchCommandId;
-          setCheckboxChecked(checkbox, Boolean(DEFAULT_SETTINGS.documentReplaceMenuCommands[id]));
+          syncCheckboxVisual(checkbox, Boolean(DEFAULT_SETTINGS.documentReplaceMenuCommands[id]));
         }
 
-        setCheckboxChecked(skipSwitchRow.checkbox, DEFAULT_SETTINGS.documentBatchSkipOptions.enabled);
+        const defaultSkip = DEFAULT_SETTINGS.documentBatchSkipOptions;
+        syncCheckboxVisual(skipSwitchRow.checkbox, defaultSkip.enabled);
+        sizeColControl.syncValue(defaultSkip.minSizeKb);
+        dimensionColControl.syncValue(defaultSkip.minDimensionPx);
+        updateDisabledState(defaultSkip.enabled);
 
-        const sizeInput = sizeCol.querySelector("input");
-        if (sizeInput && Number(sizeInput.value) !== DEFAULT_SETTINGS.documentBatchSkipOptions.minSizeKb) {
-          sizeInput.value = String(DEFAULT_SETTINGS.documentBatchSkipOptions.minSizeKb);
-          sizeInput.dispatchEvent(new Event("change"));
-        }
-
-        const dimensionInput = dimensionCol.querySelector("input");
-        if (dimensionInput && Number(dimensionInput.value) !== DEFAULT_SETTINGS.documentBatchSkipOptions.minDimensionPx) {
-          dimensionInput.value = String(DEFAULT_SETTINGS.documentBatchSkipOptions.minDimensionPx);
-          dimensionInput.dispatchEvent(new Event("change"));
-        }
-
-        persistDocumentBatchSkipOptions({ ...DEFAULT_SETTINGS.documentBatchSkipOptions });
-        updateDisabledState(DEFAULT_SETTINGS.documentBatchSkipOptions.enabled);
+        context.persistSettings({
+          documentBatchSkipOptions: { ...defaultSkip },
+          documentInsertMenuCommands: { ...DEFAULT_SETTINGS.documentInsertMenuCommands },
+          documentReplaceMenuCommands: { ...DEFAULT_SETTINGS.documentReplaceMenuCommands },
+        });
       }),
     );
 
@@ -570,9 +494,35 @@ export function createSettingsPanelBuilders(context: SettingsPanelContext): Sett
   };
 
   const createImageMenuToggleGroup = (): HTMLElement => {
-    const wrapper = createCommandToggleGroup("imageMenuCommands");
-    const grid = wrapper.querySelector(".image-quickedit-setting-grid") ?? wrapper;
+    const wrapper = document.createElement("div");
+    wrapper.className = "image-quickedit-setting-group";
+
+    const grid = document.createElement("div");
+    grid.className = "image-quickedit-setting-grid";
+
     const settings = context.getSettings();
+    const commandCheckboxes = new Map<CommandId, HTMLInputElement>();
+
+    for (const commandId of COMMAND_ORDER) {
+      const card = createCardCheckboxOption({
+        checked: settings.imageMenuCommands[commandId],
+        label: COMMAND_DEFINITIONS[commandId].label,
+        onChange: (checked) => {
+          const current = context.getSettings();
+          context.persistSettings({
+            imageMenuCommands: {
+              ...current.imageMenuCommands,
+              [commandId]: checked,
+            },
+          });
+        },
+      });
+      const checkbox = card.querySelector("input");
+      if (checkbox) {
+        commandCheckboxes.set(commandId, checkbox);
+      }
+      grid.appendChild(card);
+    }
 
     const addBorderCard = createCardCheckboxOption({
       checked: settings.showAddImageBorderMenuItem,
@@ -601,7 +551,7 @@ export function createSettingsPanelBuilders(context: SettingsPanelContext): Sett
     const notificationSwitch = createSwitchOptionRow({
       checked: settings.showImageInfoNotification,
       label: "右键显示图片信息通知",
-      labelClassName: "image-quickedit-switch-container image-quickedit-setting-option",
+      labelClassName: "image-quickedit-switch-container",
       onChange: (checked) => {
         context.persistSettings({
           showImageInfoNotification: checked,
@@ -610,15 +560,55 @@ export function createSettingsPanelBuilders(context: SettingsPanelContext): Sett
       textClassName: "image-quickedit-switch-status",
     });
     notificationRow.appendChild(notificationSwitch.element);
-    wrapper.appendChild(notificationRow);
 
-    const resetBtn = wrapper.querySelector(".image-quickedit-toolbar .image-quickedit-tool-btn:last-child");
-    resetBtn?.addEventListener("click", () => {
-      setCheckboxChecked(addBorderCard.querySelector("input"), DEFAULT_SETTINGS.showAddImageBorderMenuItem);
-      setCheckboxChecked(superBlockMergeCard.querySelector("input"), DEFAULT_SETTINGS.showSuperBlockMergeMenuItem);
-      setCheckboxChecked(notificationSwitch.checkbox, DEFAULT_SETTINGS.showImageInfoNotification);
-    });
+    const addBorderCheckbox = addBorderCard.querySelector("input");
+    const superBlockMergeCheckbox = superBlockMergeCard.querySelector("input");
 
+    const applyAllImageToggles = (checked: boolean) => {
+      for (const checkbox of commandCheckboxes.values()) {
+        syncCheckboxVisual(checkbox, checked);
+      }
+      if (addBorderCheckbox) {
+        syncCheckboxVisual(addBorderCheckbox, checked);
+      }
+      if (superBlockMergeCheckbox) {
+        syncCheckboxVisual(superBlockMergeCheckbox, checked);
+      }
+
+      context.persistSettings({
+        imageMenuCommands: buildToggleMap(COMMAND_ORDER, checked) as CommandToggleMap,
+        showAddImageBorderMenuItem: checked,
+        showSuperBlockMergeMenuItem: checked,
+      });
+    };
+
+    const toolbar = document.createElement("div");
+    toolbar.className = "image-quickedit-toolbar";
+    toolbar.append(
+      createToolButton("全选", () => applyAllImageToggles(true)),
+      createToolButton("取消全选", () => applyAllImageToggles(false)),
+      createToolButton("恢复默认", () => {
+        for (const [commandId, checkbox] of commandCheckboxes) {
+          syncCheckboxVisual(checkbox, Boolean(DEFAULT_SETTINGS.imageMenuCommands[commandId]));
+        }
+        if (addBorderCheckbox) {
+          syncCheckboxVisual(addBorderCheckbox, DEFAULT_SETTINGS.showAddImageBorderMenuItem);
+        }
+        if (superBlockMergeCheckbox) {
+          syncCheckboxVisual(superBlockMergeCheckbox, DEFAULT_SETTINGS.showSuperBlockMergeMenuItem);
+        }
+        syncCheckboxVisual(notificationSwitch.checkbox, DEFAULT_SETTINGS.showImageInfoNotification);
+
+        context.persistSettings({
+          imageMenuCommands: { ...DEFAULT_SETTINGS.imageMenuCommands },
+          showAddImageBorderMenuItem: DEFAULT_SETTINGS.showAddImageBorderMenuItem,
+          showImageInfoNotification: DEFAULT_SETTINGS.showImageInfoNotification,
+          showSuperBlockMergeMenuItem: DEFAULT_SETTINGS.showSuperBlockMergeMenuItem,
+        });
+      }),
+    );
+
+    wrapper.append(toolbar, grid, notificationRow);
     return wrapper;
   };
 
@@ -715,7 +705,7 @@ export function createSettingsPanelBuilders(context: SettingsPanelContext): Sett
     const row3 = createSwitchOptionRow({
       checked: settings.superBlockMergeOptions.cropToSameHeight,
       label: "裁剪一致高度（以合并块中最小高度为准）",
-      labelClassName: "image-quickedit-crop-option image-quickedit-setting-option",
+      labelClassName: "image-quickedit-crop-option",
       onChange: checked => persistSuperBlockMergeOptions({ cropToSameHeight: checked }),
       rowClassName: "text-first",
       textClassName: "image-quickedit-crop-desc",
@@ -724,7 +714,7 @@ export function createSettingsPanelBuilders(context: SettingsPanelContext): Sett
     const row4 = createSwitchOptionRow({
       checked: settings.superBlockMergeBackupEnabled,
       label: "合并后备份原超级块到子文档",
-      labelClassName: "image-quickedit-crop-option image-quickedit-setting-option",
+      labelClassName: "image-quickedit-crop-option",
       onChange: checked => context.persistSettings({ superBlockMergeBackupEnabled: checked }),
       rowClassName: "text-first",
       textClassName: "image-quickedit-crop-desc",
@@ -742,10 +732,6 @@ export function createSettingsPanelBuilders(context: SettingsPanelContext): Sett
     const cardsContainer = document.createElement("div");
     cardsContainer.className = "image-quickedit-strategy-cards";
 
-    const select = document.createElement("select");
-    select.className = "b3-select";
-    select.style.display = "none";
-
     const cardElements: HTMLElement[] = [];
     const currentStrategy = context.getSettings().compressionStrategy;
 
@@ -753,16 +739,9 @@ export function createSettingsPanelBuilders(context: SettingsPanelContext): Sett
       COMPRESSION_STRATEGIES.forEach((strat, idx) => {
         cardElements[idx]?.classList.toggle("is-active", strat.value === selectedVal);
       });
-      select.value = selectedVal;
     };
 
     for (const strat of COMPRESSION_STRATEGIES) {
-      const optionElement = document.createElement("option");
-      optionElement.value = strat.value;
-      optionElement.textContent = strat.name;
-      optionElement.selected = currentStrategy === strat.value;
-      select.appendChild(optionElement);
-
       const card = document.createElement("div");
       card.className = `image-quickedit-strategy-card${currentStrategy === strat.value ? " is-active" : ""}`;
 
@@ -808,20 +787,11 @@ export function createSettingsPanelBuilders(context: SettingsPanelContext): Sett
       cardsContainer.appendChild(card);
     }
 
-    select.addEventListener("change", () => {
-      const nextVal = select.value as CompressionStrategy;
-      updateActiveState(nextVal);
-      context.persistSettings({
-        compressionStrategy: nextVal,
-      });
-    });
-
-    wrapper.append(cardsContainer, select);
+    wrapper.append(cardsContainer);
     return wrapper;
   };
 
   return {
-    createCommandToggleGroup,
     createCompressionStrategySelect,
     createDocumentBatchMenuToggleGroup,
     createImageMenuToggleGroup,

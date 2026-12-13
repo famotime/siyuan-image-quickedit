@@ -225,8 +225,8 @@ test("decorateDocumentMenu uses collectImageTargetsByDocId when clicked to fetch
   const addItem = vi.fn();
   const imageWorkflow = await import("../src/services/image-workflow.ts");
   vi.spyOn(imageWorkflow, "collectImageTargetsByDocId").mockResolvedValue([
-    { alt: "p1", blockId: "block-1", displayHeight: 0, displayWidth: 0, src: "/assets/pic1.png" },
-    { alt: "p2", blockId: "block-3", displayHeight: 0, displayWidth: 0, src: "/assets/pic2.png" },
+    { blockId: "block-1", displayHeight: 0, displayWidth: 0, src: "/assets/pic1.png" },
+    { blockId: "block-3", displayHeight: 0, displayWidth: 0, src: "/assets/pic2.png" },
   ]);
 
   const { default: SiyuanImageQuickEditPlugin } = await import("../src/index.ts");
@@ -235,6 +235,7 @@ test("decorateDocumentMenu uses collectImageTargetsByDocId when clicked to fetch
     failureCount: 0,
     processedCount: 2,
     savedBytes: 100,
+    skippedCount: 0,
     successCount: 2,
   });
 
@@ -279,8 +280,8 @@ test("mergeImagesForSuperBlock uploads merged image and inserts it after the sup
   const workflow = await import("../src/services/image-workflow.ts");
 
   vi.spyOn(workflow, "collectSuperBlockImageTargets").mockReturnValue([
-    { alt: "one", blockId: "img-1", displayHeight: 10, displayWidth: 10, src: "/assets/1.png" },
-    { alt: "two", blockId: "img-2", displayHeight: 10, displayWidth: 10, src: "/assets/2.png" },
+    { blockId: "img-1", displayHeight: 10, displayWidth: 10, src: "/assets/1.png" },
+    { blockId: "img-2", displayHeight: 10, displayWidth: 10, src: "/assets/2.png" },
   ]);
   vi.spyOn(workflow, "mergeSuperBlockImages").mockResolvedValue({
     fileName: "superblock-merge-1.webp",
@@ -354,7 +355,6 @@ test("addBorderToImageTarget uploads bordered image and inserts it after the sel
   });
 
   await (plugin as any).executionController.addBorderToImageTarget({
-    alt: "demo",
     blockId: "img-1",
     displayHeight: 10,
     displayWidth: 10,
@@ -411,7 +411,6 @@ test("processDocumentTargets inserts bordered images for add-border document com
 
   await (plugin as any).executionController.processDocumentTargets([
     {
-      alt: "demo",
       blockId: "img-1",
       displayHeight: 10,
       displayWidth: 10,
@@ -477,7 +476,6 @@ test("processDocumentTargets replaces original images for add-border replace com
 
   await (plugin as any).executionController.processDocumentTargets([
     {
-      alt: "demo",
       blockId: "img-1",
       displayHeight: 10,
       displayWidth: 10,
@@ -526,7 +524,6 @@ test("processDocumentTargets falls back to updateMarkdownBlock when relinkAsset 
 
   await (plugin as any).executionController.processDocumentTargets([
     {
-      alt: "demo",
       blockId: "img-1",
       displayHeight: 10,
       displayWidth: 10,
@@ -570,8 +567,8 @@ test("decorateDocumentMenu prepends document image summary and hydrates it with 
   const documentAssetStats = await import("../src/services/document-asset-stats.ts");
 
   vi.spyOn(imageWorkflow, "collectImageTargetsByDocId").mockResolvedValue([
-    { alt: "p1", blockId: "block-1", displayHeight: 0, displayWidth: 0, src: "/assets/pic1.png" },
-    { alt: "p2", blockId: "block-3", displayHeight: 0, displayWidth: 0, src: "/assets/pic2.png" },
+    { blockId: "block-1", displayHeight: 0, displayWidth: 0, src: "/assets/pic1.png" },
+    { blockId: "block-3", displayHeight: 0, displayWidth: 0, src: "/assets/pic2.png" },
   ]);
   vi.spyOn(documentAssetStats, "loadDocumentEmbeddedAssetBytes").mockResolvedValue(1234567);
 
@@ -653,7 +650,7 @@ test("decorateDocumentMenu reuses collected targets when executing a command wit
   const documentAssetStats = await import("../src/services/document-asset-stats.ts");
 
   const collectSpy = vi.spyOn(imageWorkflow, "collectImageTargetsByDocId").mockResolvedValue([
-    { alt: "p1", blockId: "block-1", displayHeight: 0, displayWidth: 0, src: "/assets/pic1.png" },
+    { blockId: "block-1", displayHeight: 0, displayWidth: 0, src: "/assets/pic1.png" },
   ]);
   vi.spyOn(documentAssetStats, "loadDocumentEmbeddedAssetBytes").mockResolvedValue(5000);
 
@@ -663,6 +660,7 @@ test("decorateDocumentMenu reuses collected targets when executing a command wit
     failureCount: 0,
     processedCount: 1,
     savedBytes: 100,
+    skippedCount: 0,
     successCount: 1,
   });
 
@@ -762,14 +760,12 @@ test("processDocumentTargets skips images matching skip conditions and reports s
 
   const result = await (plugin as any).executionController.processDocumentTargets([
     {
-      alt: "small",
       blockId: "img-small",
       displayHeight: 50,
       displayWidth: 50,
       src: "/assets/small.png",
     },
     {
-      alt: "normal",
       blockId: "img-normal",
       displayHeight: 600,
       displayWidth: 800,
@@ -826,7 +822,6 @@ test("processSingleTarget falls back to root_id insertion when insertMarkdownAft
   (plugin as any).settings = mergeSettings();
 
   await (plugin as any).executionController.processSingleTarget({
-    alt: "nested",
     blockId: "nested-block-1",
     displayHeight: 100,
     displayWidth: 100,

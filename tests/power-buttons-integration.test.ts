@@ -127,7 +127,13 @@ describe('power buttons integration', () => {
   it('routes current-document commands to document batch processing after confirmation', async () => {
     const { default: SiyuanImageQuickEditPlugin } = await import('../src/index.ts');
     const plugin = new SiyuanImageQuickEditPlugin();
-    const processDocumentTargets = vi.spyOn((plugin as any).executionController, 'processDocumentTargets').mockResolvedValue(undefined);
+    const processDocumentTargets = vi.spyOn((plugin as any).executionController, 'processDocumentTargets').mockResolvedValue({
+      failureCount: 0,
+      processedCount: 2,
+      savedBytes: 100,
+      skippedCount: 0,
+      successCount: 2,
+    });
     const contentElement = document.createElement('div');
     contentElement.innerHTML = `
       <div data-node-id="img-1"><img src="/assets/one.png" alt="one"></div>

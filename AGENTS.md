@@ -10,7 +10,7 @@
 - `src/services/`: kernel API access, image target/compression/merge pipeline (`image-workflow.ts` facade), local editor session & preview refresh, and document asset stats.
 - `src/i18n/` & `src/types/`: command labels and SiYuan runtime type declarations.
 
-`tests/` mirrors the runtime modules with Vitest specs such as `image-workflow.test.ts` and `plugin-lifecycle.test.ts`. `assets/` stores README/supporting images. `developer_docs/` is a local SiYuan API and plugin reference set; treat it as background documentation, not runtime code. `plugin-sample-vite-vue/` is an upstream template snapshot kept for comparison and reference; do not patch it unless you are intentionally updating the local template copy. Top-level release artifacts are `plugin.json`, `README.md`, `icon.png`, `preview.png`, and generated `package.zip`. `dist/` is build output and should not be edited manually.
+`tests/` mirrors the runtime modules with Vitest specs such as `image-workflow.test.ts` and `plugin-lifecycle.test.ts`. `assets/` stores README/supporting images. `developer_docs/` is a local SiYuan API and plugin reference set; treat it as background documentation, not runtime code. Top-level release artifacts are `plugin.json`, `README.md`, `icon.png`, `preview.png`, and generated `package.zip`. `dist/` is build output and should not be edited manually.
 
 ## Build, Test, and Development Commands
 
@@ -33,7 +33,7 @@ Prefer small focused modules: metadata in `core`, side effects and I/O in `servi
 
 Vitest is the test runner. Add or update a test for every behavior change, especially plugin lifecycle, menu generation, markdown rewriting, and compression logic. Name tests by observable behavior, for example `test("uninstall removes persisted settings data", ...)`.
 
-Use targeted runs during development, then finish with `npm test`.
+Use targeted runs during development, then finish with `pnpm test`.
 
 ## Commit & Pull Request Guidelines
 

@@ -136,62 +136,71 @@ export async function mergeBitmapsHorizontallyTopAligned(
       }, 0);
 
   const canvas = createCanvas(width, height);
-  const context = canvas.getContext("2d");
-  if (!context) {
-    throw new Error("无法创建图片处理画布。");
+  try {
+    const context = canvas.getContext("2d");
+    if (!context) {
+      throw new Error("无法创建图片处理画布。");
+    }
+
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = "high";
+
+    let offsetX = 0;
+    for (const item of items) {
+      const { bitmap, renderHeight, renderWidth } = item;
+      const outerWidth = renderWidth + resolvedOptions.borderWidthPx * 2;
+      const outerHeight = resolvedOptions.cropToSameHeight
+        ? minHeight + resolvedOptions.borderWidthPx * 2
+        : renderHeight + resolvedOptions.borderWidthPx * 2;
+
+      if (resolvedOptions.borderWidthPx > 0) {
+        context.fillStyle = resolvedOptions.borderColor;
+        context.fillRect(offsetX, 0, outerWidth, outerHeight);
+      }
+
+      if (resolvedOptions.cropToSameHeight) {
+        const sourceCropHeight = Math.min(
+          bitmap.height,
+          Math.max(1, Math.round(minHeight * (bitmap.height / renderHeight))),
+        );
+        context.drawImage(
+          bitmap,
+          0,
+          0,
+          bitmap.width,
+          sourceCropHeight,
+          offsetX + resolvedOptions.borderWidthPx,
+          resolvedOptions.borderWidthPx,
+          renderWidth,
+          minHeight,
+        );
+      }
+      else {
+        context.drawImage(
+          bitmap,
+          0,
+          0,
+          bitmap.width,
+          bitmap.height,
+          offsetX + resolvedOptions.borderWidthPx,
+          resolvedOptions.borderWidthPx,
+          renderWidth,
+          renderHeight,
+        );
+      }
+      offsetX += outerWidth + resolvedOptions.gapPx;
+    }
+
+    return {
+      blob: await canvasToBlob(canvas, QUALITY_STEPS[0]),
+      height,
+      width,
+    };
   }
-
-  context.imageSmoothingEnabled = true;
-  context.imageSmoothingQuality = "high";
-
-  let offsetX = 0;
-  for (const item of items) {
-    const { bitmap, renderHeight, renderWidth } = item;
-    const outerWidth = renderWidth + resolvedOptions.borderWidthPx * 2;
-    const outerHeight = resolvedOptions.cropToSameHeight
-      ? minHeight + resolvedOptions.borderWidthPx * 2
-      : renderHeight + resolvedOptions.borderWidthPx * 2;
-
-    if (resolvedOptions.borderWidthPx > 0) {
-      context.fillStyle = resolvedOptions.borderColor;
-      context.fillRect(offsetX, 0, outerWidth, outerHeight);
-    }
-
-    if (resolvedOptions.cropToSameHeight) {
-      const sourceCropHeight = Math.round(minHeight * (bitmap.height / renderHeight));
-      context.drawImage(
-        bitmap,
-        0,
-        0,
-        bitmap.width,
-        sourceCropHeight,
-        offsetX + resolvedOptions.borderWidthPx,
-        resolvedOptions.borderWidthPx,
-        renderWidth,
-        minHeight,
-      );
-    }
-    else {
-      context.drawImage(
-        bitmap,
-        0,
-        0,
-        bitmap.width,
-        bitmap.height,
-        offsetX + resolvedOptions.borderWidthPx,
-        resolvedOptions.borderWidthPx,
-        renderWidth,
-        renderHeight,
-      );
-    }
-    offsetX += outerWidth + resolvedOptions.gapPx;
+  finally {
+    canvas.width = 0;
+    canvas.height = 0;
   }
-
-  return {
-    blob: await canvasToBlob(canvas, QUALITY_STEPS[0]),
-    height,
-    width,
-  };
 }
 
 export async function addBorderToBitmap(

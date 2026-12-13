@@ -133,8 +133,6 @@ export class PowerButtonsController {
       return this.startTask(async () => this.deps.execution.mergeImagesForSuperBlock(superBlockElement));
     }
 
-    console.log(`[siyuan-image-quickedit] invokePowerButtonsCommand: commandId=${commandId}, docId=${context.docId || "(none)"}, trigger=${context.trigger}, scope=${context.scope || "(none)"}`);
-
     const protyle = this.resolveProtyle();
     const effectiveDocId = context.docId
       || protyle?.block?.rootID
@@ -153,10 +151,8 @@ export class PowerButtonsController {
     if (!targets.length && protyle) {
       targets = collectImageTargets(protyle);
     }
-    console.log(`[siyuan-image-quickedit] collected ${targets.length} image targets for docId=${effectiveDocId || "(current)"}`);
 
     if (!targets.length) {
-      console.warn("[siyuan-image-quickedit] no targets found, returning context-unavailable");
       return {
         errorCode: "context-unavailable",
         message: context.docId
@@ -222,13 +218,19 @@ export class PowerButtonsController {
   }
 
   private startTask(task: () => Promise<unknown>): PowerButtonsInvokeResult {
+    if (this.deps.execution.getState() === "disposed") {
+      return {
+        errorCode: "provider-unavailable",
+        message: "图片快剪插件已卸载，无法执行命令。",
+        ok: false,
+      };
+    }
+
     const started = this.deps.execution.launchExclusive(task);
     if (!started) {
-      console.warn("[siyuan-image-quickedit] startPowerButtonsTask: mutex locked, returning provider-unavailable");
       return BUSY_ERROR_RESULT;
     }
 
-    console.log("[siyuan-image-quickedit] startPowerButtonsTask: task launched successfully");
     return {
       alreadyNotified: true,
       ok: true,

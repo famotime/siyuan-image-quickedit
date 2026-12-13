@@ -3,7 +3,6 @@ import type { IProtyle } from "siyuan";
 import { getDocBlockMarkdowns } from "@/services/kernel-query.ts";
 
 export interface ImageTarget {
-  alt: string;
   blockId: string;
   displayHeight: number;
   displayWidth: number;
@@ -73,8 +72,8 @@ export function parseExplicitWidthPx(imageElement: HTMLElement): number | undefi
     if (!styleStr) return undefined;
     const match = styleStr.match(/(?:^|;|\s)width\s*:\s*([\d.]+)px/i);
     if (match) {
-      const val = parseFloat(match[1]);
-      if (!isNaN(val) && val > 0) {
+      const val = Number.parseFloat(match[1]);
+      if (!Number.isNaN(val) && val > 0) {
         return Math.round(val);
       }
     }
@@ -145,7 +144,6 @@ export function resolveImageTarget(element: HTMLElement): ImageTarget | null {
   const targetWidth = parseExplicitWidthPx(imageElement);
 
   return {
-    alt: imageElement.getAttribute("alt") || "processed image",
     blockId,
     displayHeight: rect.height || imageElement.clientHeight || imageElement.naturalHeight || 0,
     displayWidth: rect.width || imageElement.clientWidth || imageElement.naturalWidth || 0,
@@ -172,18 +170,12 @@ export function collectImageTargets(protyle: IProtyle): ImageTarget[] {
 
 export async function collectImageTargetsByDocId(docId: string): Promise<ImageTarget[]> {
   const blocks = await getDocBlockMarkdowns(docId);
-  console.log(`[siyuan-image-quickedit] collectImageTargetsByDocId: docId=${docId}, blocks=${blocks.length}`);
   const seen = new Set<string>();
   const targets: ImageTarget[] = [];
 
-  let blocksWithMarkdown = 0;
-  let totalSrcs = 0;
-
   for (const block of blocks) {
     if (!block.markdown) continue;
-    blocksWithMarkdown++;
     const srcs = extractImageSrcsFromMarkdown(block.markdown);
-    totalSrcs += srcs.length;
     for (const src of srcs) {
       let rawSrc = src.trim();
       if (rawSrc.startsWith("<") && rawSrc.endsWith(">")) {
@@ -197,7 +189,6 @@ export async function collectImageTargetsByDocId(docId: string): Promise<ImageTa
       if (seen.has(key)) continue;
       seen.add(key);
       targets.push({
-        alt: "processed image",
         blockId: block.id,
         displayHeight: 0,
         displayWidth: 0,
@@ -206,7 +197,6 @@ export async function collectImageTargetsByDocId(docId: string): Promise<ImageTa
     }
   }
 
-  console.log(`[siyuan-image-quickedit] collectImageTargetsByDocId result: blocksWithMarkdown=${blocksWithMarkdown}, totalSrcs=${totalSrcs}, targets=${targets.length}`);
   return targets;
 }
 

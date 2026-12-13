@@ -227,32 +227,37 @@ async function convertToWebp(inspected: InspectedImageTarget): Promise<PreparedI
   const height = Math.round(inspected.original.height * naturalScale);
   const canvas = prepareVariantCanvas(inspected.bitmap, width, height);
 
-  let bestBlob: Blob | null = null;
-  let bestQuality = QUALITY_STEPS[0];
+  try {
+    let bestBlob: Blob | null = null;
 
-  for (const quality of QUALITY_STEPS.slice(0, 4)) {
-    const blob = await canvasToBlob(canvas, quality);
-    if (!bestBlob || blob.size < bestBlob.size) {
-      bestBlob = blob;
-      bestQuality = quality;
+    for (const quality of QUALITY_STEPS) {
+      const blob = await canvasToBlob(canvas, quality);
+      if (!bestBlob || blob.size < bestBlob.size) {
+        bestBlob = blob;
+      }
+
+      if (blob.size <= inspected.original.bytes) {
+        bestBlob = blob;
+        break;
+      }
     }
 
-    if (blob.size <= inspected.original.bytes) {
-      bestBlob = blob;
-      bestQuality = quality;
-      break;
+    if (!bestBlob) {
+      throw new Error("无法导出处理后的图片。");
     }
+
+    return {
+      blob: bestBlob,
+      bytes: bestBlob.size,
+      format: "webp",
+      height,
+      width,
+    };
   }
-
-  const blob = bestBlob || await canvasToBlob(canvas, bestQuality);
-
-  return {
-    blob,
-    bytes: blob.size,
-    format: "webp",
-    height,
-    width,
-  };
+  finally {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
 }
 
 function candidateToOutput(candidate: RuntimeCompressionCandidate): PreparedImageResult["output"] {

@@ -170,9 +170,15 @@ export class ExecutionController {
         { commandId, kind: "command" },
         "insert",
       );
+      if (this.isAborted()) {
+        return;
+      }
       this.showMessage(`${COMMAND_DEFINITIONS[commandId].label}完成：${result.summary}`, 6000, "info");
     }
     catch (error) {
+      if (this.isAborted()) {
+        return;
+      }
       this.showMessage(error instanceof Error ? error.message : String(error), 6000, "error");
     }
   }
@@ -186,9 +192,15 @@ export class ExecutionController {
 
     try {
       await this.executeSingleImageTask(target, { kind: "border" }, "insert");
+      if (this.isAborted()) {
+        return;
+      }
       this.showMessage("添加图像边框完成，结果已插入到当前图片下方。", 6000, "info");
     }
     catch (error) {
+      if (this.isAborted()) {
+        return;
+      }
       this.showMessage(error instanceof Error ? error.message : String(error), 6000, "error");
     }
   }
@@ -519,17 +531,7 @@ export class ExecutionController {
   }
 
   private getSiyuanDataDir(): string {
-    const siyuanWindow = window as Window & {
-      siyuan?: {
-        config?: {
-          system?: {
-            dataDir?: string;
-          };
-        };
-      };
-    };
-
-    return siyuanWindow.siyuan?.config?.system?.dataDir || "";
+    return window.siyuan?.config?.system?.dataDir || "";
   }
 
   private async delay(timeout: number): Promise<void> {

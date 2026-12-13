@@ -240,26 +240,6 @@
   }
 }
 
-// 批量类型徽标（新增 / 替换）
-.image-quickedit-badge {
-  font-size: 11px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  font-weight: normal;
-  flex-shrink: 0;
-  line-height: 1.4;
-
-  &.is-insert {
-    background-color: rgba(40, 167, 69, 0.12);
-    color: #28a745;
-  }
-
-  &.is-replace {
-    background-color: rgba(255, 140, 0, 0.12);
-    color: #ff8c00;
-  }
-}
-
 // 文档批量菜单合并展示网格与卡片
 .image-quickedit-batch-grid {
   display: grid;
@@ -428,15 +408,6 @@
       }
     }
   }
-}
-
-// 兼容旧类名
-.image-quickedit-setting-option {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  user-select: none;
 }
 
 // 本地编辑器路径输入框与清除按钮

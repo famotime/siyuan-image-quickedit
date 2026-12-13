@@ -86,14 +86,6 @@ export async function moveBlockById(blockId: string, parentID: string): Promise<
   });
 }
 
-export async function updateDomBlock(blockId: string, html: string): Promise<void> {
-  await requestApi("/api/block/updateBlock", {
-    data: html,
-    dataType: "dom",
-    id: blockId,
-  });
-}
-
 export async function getDocAssets(documentId: string): Promise<unknown> {
   return requestApi("/api/asset/getDocAssets", {
     id: documentId,

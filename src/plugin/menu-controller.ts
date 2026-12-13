@@ -248,9 +248,10 @@ export class MenuController {
     const settings = this.deps.getSettings();
     const enabledCommands = getEnabledCommandIds(settings.imageMenuCommands);
     const cacheKey = `${target.blockId}|${target.src}`;
+    const cachedImageInfo = this.getCachedImageInfo(cacheKey);
     const submenu = buildImageQuickEditSubmenuItems({
       commandIds: enabledCommands,
-      imageInfoLabel: this.getCachedImageInfo(cacheKey) || "读取图片信息中...",
+      imageInfoLabel: cachedImageInfo || "读取图片信息中...",
       onAddImageBorder: settings.showAddImageBorderMenuItem
         ? () => {
             void this.deps.execution.launchExclusive(async () =>
@@ -282,6 +283,15 @@ export class MenuController {
       label: "图片快剪",
       submenu,
     });
+
+    if (cachedImageInfo) {
+      notifyImageInfo({
+        enabled: settings.showImageInfoNotification,
+        imageInfo: cachedImageInfo,
+        messageId: IMAGE_INFO_MESSAGE_ID,
+      });
+      return;
+    }
 
     void this.hydrateImageInfo(cacheKey, target, infoItem, menuSessionSeq);
   }

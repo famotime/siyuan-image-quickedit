@@ -51,7 +51,6 @@ test("ExecutionController.addBorderToImageTarget validates border width and uses
   });
 
   await zeroBorderController.addBorderToImageTarget({
-    alt: "demo",
     blockId: "img-1",
     displayHeight: 10,
     displayWidth: 10,
@@ -99,7 +98,6 @@ test("ExecutionController.addBorderToImageTarget validates border width and uses
   });
 
   await controller.addBorderToImageTarget({
-    alt: "demo",
     blockId: "nested-img",
     displayHeight: 10,
     displayWidth: 10,
@@ -116,7 +114,7 @@ test("ExecutionController.addBorderToImageTarget validates border width and uses
 test("PowerButtonsController handles workflow-step synchronously and reports lock contention", async () => {
   const workflow = await import("../src/services/image-workflow.ts");
   vi.spyOn(workflow, "collectImageTargetsByDocId").mockResolvedValue([
-    { alt: "p1", blockId: "b-1", displayHeight: 100, displayWidth: 100, src: "/assets/p1.png" },
+    { blockId: "b-1", displayHeight: 100, displayWidth: 100, src: "/assets/p1.png" },
   ]);
 
   const execution = new ExecutionController({
@@ -207,7 +205,7 @@ test("MenuController caches inspected image info across consecutive menu opening
   addItem.mockClear();
   menuController.decorateImageMenu({ element: img, menu: { addItem } as any });
 
-  expect(buildInfoSpy).toHaveBeenCalledTimes(2);
+  expect(buildInfoSpy).toHaveBeenCalledTimes(1);
   expect(addItem).toHaveBeenCalledWith(expect.objectContaining({
     label: "图片快剪",
     submenu: expect.arrayContaining([
