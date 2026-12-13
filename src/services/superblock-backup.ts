@@ -6,6 +6,15 @@ import {
   requestApi,
 } from "@/services/kernel.ts";
 
+export type SuperBlockBackupPhase =
+  | "creating-backup"
+  | "inserting-merged"
+  | "moving-superblock"
+  | "cleaning-backup"
+  | "completed"
+  | "rolled-back"
+  | "partial-move-failed";
+
 export interface SuperBlockBackupResult {
   backupDocId: string;
   backupDocTitle: string;
@@ -15,6 +24,7 @@ export interface SuperBlockReplaceResult {
   backup: SuperBlockBackupResult;
   /** 移动原超级块失败时为 true：合并图已插入主文档、备份文档已创建但为空，原超级块保留在主文档，需手动处理 */
   moveFailed?: boolean;
+  phase?: SuperBlockBackupPhase;
 }
 
 const BACKUP_TITLE_SUFFIX = "-图片合并备份";
@@ -65,10 +75,11 @@ export async function createSuperBlockBackupDoc(options: {
   const context = await getSuperBlockContext(options.superBlockId);
   const sourceDocTitle = extractSourceDocTitle(context.hpath);
   const backupDocTitle = buildSuperBlockBackupTitle(sourceDocTitle, options.now ?? new Date());
+  const normalizedBasePath = context.hpath.replace(/\/+$/, "");
   const backupDocId = await requestApi<string>("/api/filetree/createDocWithMd", {
     notebook: context.box,
     parentID: context.root_id,
-    path: `${context.hpath}/${backupDocTitle}`,
+    path: `${normalizedBasePath}/${backupDocTitle}`,
     markdown: "",
   });
 
@@ -97,11 +108,15 @@ async function removeDocByIdSilently(backupDocId: string): Promise<void> {
  */
 async function removeTrailingEmptyParagraphSilently(backupDocId: string): Promise<void> {
   try {
-    const children = await requestApi<Array<Pick<IResGetChildBlock, "id" | "type">>>("/api/block/getChildBlocks", {
+    const children = await requestApi<Array<{ id: string; type: string }>>("/api/block/getChildBlocks", {
       id: backupDocId,
     });
-    const last = children[children.length - 1];
-    if (children.length === 2 && last?.type === "p") {
+    if (!Array.isArray(children) || children.length !== 2) {
+      return;
+    }
+
+    const [first, last] = children;
+    if ((first?.type === "sb" || first?.type === "s") && last?.type === "p" && last.id) {
       await deleteBlockById(last.id);
     }
   }
@@ -113,40 +128,51 @@ async function removeTrailingEmptyParagraphSilently(backupDocId: string): Promis
 /**
  * 替换式合并收尾：备份 → 插入合并图 → 原子迁移原超级块。
  *
- * 1. 创建空备份子文档（失败则整体中止，主文档分毫未动）；
- * 2. 合并图插入主文档超级块之后（此刻索引中无重复 ID，锚点解析确定）；
- * 3. 原超级块（含图片）整体 moveBlock 迁入备份文档：ID 随块迁移，
- *    无复制、无 ID 重复，指向原块的引用/反链在备份中继续有效。
+ * 1. creating-backup: 创建空备份子文档（失败则整体中止，主文档分毫未动）；
+ * 2. inserting-merged: 合并图插入主文档超级块之后（此刻索引中无重复 ID，锚点解析确定）；失败则回滚删除空备份文档；
+ * 3. moving-superblock: 原超级块（含图片）整体 moveBlock 迁入备份文档；失败返回 partial-move-failed；
+ * 4. cleaning-backup: 清理备份文档遗留空段落，落入 completed 终态。
  */
 export async function backupAndReplaceSuperBlock(options: {
   superBlockId: string;
   mergedMarkdown: string;
   now?: Date;
 }): Promise<SuperBlockReplaceResult> {
+  let phase: SuperBlockBackupPhase = "creating-backup";
   const backup = await createSuperBlockBackupDoc({
     superBlockId: options.superBlockId,
     now: options.now,
   });
 
+  phase = "inserting-merged";
   try {
     await insertMarkdownAfterBlock(options.superBlockId, options.mergedMarkdown);
   }
   catch (error) {
+    phase = "rolled-back";
     await removeDocByIdSilently(backup.backupDocId);
     throw error;
   }
 
+  phase = "moving-superblock";
   try {
     await moveBlockById(options.superBlockId, backup.backupDocId);
   }
   catch {
+    phase = "partial-move-failed";
     return {
       backup,
       moveFailed: true,
+      phase,
     };
   }
 
+  phase = "cleaning-backup";
   await removeTrailingEmptyParagraphSilently(backup.backupDocId);
+  phase = "completed";
 
-  return { backup };
+  return {
+    backup,
+    phase,
+  };
 }

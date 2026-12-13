@@ -140,6 +140,7 @@ describe("backupAndReplaceSuperBlock", () => {
     });
 
     expect(result.moveFailed).toBeUndefined();
+    expect(result.phase).toBe("completed");
     expect(result.backup.backupDocId).toBe(BACKUP_DOC_ID);
 
     const urls = calls.map(([url]) => url);
@@ -212,6 +213,7 @@ describe("backupAndReplaceSuperBlock", () => {
     });
 
     expect(result.moveFailed).toBe(true);
+    expect(result.phase).toBe("partial-move-failed");
     expect(result.backup.backupDocId).toBe(BACKUP_DOC_ID);
     expect(calls.map(([url]) => url)).not.toContain("/api/block/getChildBlocks");
   });
@@ -231,6 +233,23 @@ describe("backupAndReplaceSuperBlock", () => {
     });
 
     expect(result.moveFailed).toBeUndefined();
+    expect(calls.filter(([url]) => url === "/api/block/deleteBlock")).toHaveLength(0);
+  });
+
+  test("skips empty-paragraph cleanup when first child is not a super block", async () => {
+    const calls = mockResponses({
+      "/api/block/getChildBlocks": ok([
+        { id: "20240101120000-p1", type: "p" },
+        { id: "20240101120000-p2", type: "p" },
+      ]),
+    });
+
+    const result = await backupAndReplaceSuperBlock({
+      superBlockId: SUPER_BLOCK_ID,
+      mergedMarkdown: "![图片合并](assets/merged.webp)",
+    });
+
+    expect(result.phase).toBe("completed");
     expect(calls.filter(([url]) => url === "/api/block/deleteBlock")).toHaveLength(0);
   });
 });
