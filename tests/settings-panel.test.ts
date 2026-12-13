@@ -245,3 +245,34 @@ test("createLocalEditorPathInput trims path and clear button resets input", () =
   expect(getSettings().localEditorPath).toBe("");
   expect(clearBtn.style.display).toBe("none");
 });
+
+test("number and color inputs avoid redundant onChange callbacks on unchanged blur or Enter+blur", () => {
+  const colorOnChange = vi.fn();
+  const row = createSettingColorPaletteRow({
+    initialValue: "#123456",
+    label: "边框颜色",
+    onChange: colorOnChange,
+  });
+  const hexInput = row.querySelector(".image-quickedit-color-hex-input") as HTMLInputElement;
+
+  hexInput.dispatchEvent(new Event("blur"));
+  expect(colorOnChange).not.toHaveBeenCalled();
+
+  hexInput.value = "#abcdef";
+  hexInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+  hexInput.dispatchEvent(new Event("blur"));
+  expect(colorOnChange).toHaveBeenCalledTimes(1);
+  expect(colorOnChange).toHaveBeenCalledWith("#abcdef");
+
+  const { builders, persistSpy } = createPanelHarness();
+  const wrapper = builders.createSuperBlockMergeOptionsGroup();
+  const gapInput = wrapper.querySelector("input[type='number']") as HTMLInputElement;
+
+  gapInput.dispatchEvent(new Event("blur"));
+  expect(persistSpy).not.toHaveBeenCalled();
+
+  gapInput.value = "12";
+  gapInput.dispatchEvent(new Event("change"));
+  gapInput.dispatchEvent(new Event("blur"));
+  expect(persistSpy).toHaveBeenCalledTimes(1);
+});

@@ -177,7 +177,9 @@ export function createSettingParamNumberCol(options: {
   input.type = "number";
   input.min = "0";
   input.step = "1";
-  input.value = String(options.initialValue);
+  const initialNormalized = normalizeNonNegativeInteger(options.initialValue, 0);
+  let lastSavedValue = initialNormalized;
+  input.value = String(initialNormalized);
 
   const affix = document.createElement("span");
   affix.className = "image-quickedit-affix-text";
@@ -186,6 +188,11 @@ export function createSettingParamNumberCol(options: {
   const save = () => {
     const normalized = normalizeNonNegativeInteger(input.value, 0);
     input.value = String(normalized);
+    if (normalized === lastSavedValue) {
+      return;
+    }
+
+    lastSavedValue = normalized;
     options.onChange(normalized);
   };
 
@@ -232,11 +239,18 @@ export function createSettingColorPaletteRow(options: {
   hexInput.value = initialColor.toUpperCase();
   hexInput.title = "可直接输入十六进制颜色代码（如 #D5D5D8）";
 
+  let lastSavedColor = initialColor;
+
   const updateColor = (newVal: string) => {
     const normalized = normalizeHexColor(newVal, DEFAULT_SUPER_BLOCK_MERGE_OPTIONS.borderColor);
     colorInput.value = normalized;
     preview.style.backgroundColor = normalized;
     hexInput.value = normalized.toUpperCase();
+    if (normalized === lastSavedColor) {
+      return;
+    }
+
+    lastSavedColor = normalized;
     options.onChange(normalized);
   };
 

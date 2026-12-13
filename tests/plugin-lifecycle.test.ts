@@ -846,5 +846,45 @@ test("processSingleTarget falls back to root_id insertion when insertMarkdownAft
   );
 });
 
+test("persistSettings serializes concurrent saves and coalesces intermediate bursts", async () => {
+  const { default: SiyuanImageQuickEditPlugin } = await import("../src/index.ts");
+  const plugin = new SiyuanImageQuickEditPlugin();
+
+  let releaseFirstSave!: () => void;
+  const saveData = vi.fn()
+    .mockImplementationOnce(() => new Promise<void>((resolve) => {
+      releaseFirstSave = resolve;
+    }))
+    .mockResolvedValue(undefined);
+
+  (plugin as any).loadData = vi.fn().mockResolvedValue({});
+  (plugin as any).saveData = saveData;
+  (plugin as any).eventBus = { off: vi.fn(), on: vi.fn() };
+  (plugin as any).addCommand = vi.fn();
+  (plugin as any).setting = { addItem: vi.fn(), open: vi.fn() };
+
+  await plugin.onload();
+
+  (plugin as any).persistSettings({ localEditorPath: "C:\\a.exe" });
+  (plugin as any).persistSettings({ localEditorPath: "C:\\b.exe" });
+  (plugin as any).persistSettings({ localEditorPath: "C:\\c.exe" });
+
+  // 第一次写盘尚未完成时，后续多次变更应被合并，不并发触发多次 saveData
+  expect(saveData).toHaveBeenCalledTimes(1);
+  expect(saveData).toHaveBeenNthCalledWith(1, "settings.json", expect.objectContaining({
+    localEditorPath: "C:\\a.exe",
+  }));
+
+  releaseFirstSave();
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+
+  expect(saveData).toHaveBeenCalledTimes(2);
+  expect(saveData).toHaveBeenNthCalledWith(2, "settings.json", expect.objectContaining({
+    localEditorPath: "C:\\c.exe",
+  }));
+});
+
 
 

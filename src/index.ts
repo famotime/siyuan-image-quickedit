@@ -23,6 +23,9 @@ const SETTINGS_STORAGE = "settings.json";
 
 export default class SiyuanImageQuickEditPlugin extends Plugin {
   private settings: PluginSettings = DEFAULT_SETTINGS;
+  private isSavingSettings = false;
+  private pendingSettingsSave = false;
+  private unloaded = false;
 
   private readonly settingsPanelBuilders = createSettingsPanelBuilders({
     getSettings: () => this.settings,
@@ -59,6 +62,7 @@ export default class SiyuanImageQuickEditPlugin extends Plugin {
   public readonly version = PluginInfo.version;
 
   async onload() {
+    this.unloaded = false;
     this.settings = mergeSettings(await this.loadData(SETTINGS_STORAGE));
     this.ensureSettingInitialized();
 
@@ -73,6 +77,8 @@ export default class SiyuanImageQuickEditPlugin extends Plugin {
   }
 
   onunload() {
+    this.unloaded = true;
+    this.pendingSettingsSave = false;
     this.eventBus.off("open-menu-image", this.onImageMenu);
     this.eventBus.off("click-blockicon", this.onBlockIcon);
     this.eventBus.off("click-editortitleicon", this.onEditorTitleIcon);
@@ -119,8 +125,39 @@ export default class SiyuanImageQuickEditPlugin extends Plugin {
       ...this.settings,
       ...nextSettings,
     });
-    if (typeof this.saveData === "function") {
-      void this.saveData(SETTINGS_STORAGE, this.settings);
+    if (typeof this.saveData !== "function" || this.unloaded) {
+      return;
     }
+
+    if (this.isSavingSettings) {
+      this.pendingSettingsSave = true;
+      return;
+    }
+
+    this.flushSettingsSave();
+  }
+
+  private flushSettingsSave(): void {
+    if (this.unloaded || typeof this.saveData !== "function") {
+      this.isSavingSettings = false;
+      this.pendingSettingsSave = false;
+      return;
+    }
+
+    this.isSavingSettings = true;
+    this.pendingSettingsSave = false;
+
+    void Promise.resolve(this.saveData(SETTINGS_STORAGE, this.settings))
+      .catch((error) => {
+        console.error("[siyuan-image-quickedit] Failed to persist settings", error);
+      })
+      .finally(() => {
+        if (this.pendingSettingsSave && !this.unloaded) {
+          this.flushSettingsSave();
+          return;
+        }
+        this.isSavingSettings = false;
+        this.pendingSettingsSave = false;
+      });
   }
 }
