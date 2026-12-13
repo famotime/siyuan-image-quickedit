@@ -9,10 +9,13 @@ export interface LocalEditorImageSource {
   workspaceRelativePath?: string;
 }
 
+export type LocalEditorEditSessionStatus = "ready" | "committed" | "cleaned";
+
 export interface LocalEditorEditSession {
   imagePath: string;
   kind: "external-file" | "workspace-asset";
   originalPath: string;
+  status: LocalEditorEditSessionStatus;
   tempDirPath?: string;
   tempPath?: string;
 }
@@ -21,6 +24,7 @@ interface LaunchLocalEditorOptions {
   editorPath: string;
   imagePath: string;
   platform?: NodeJS.Platform;
+  signal?: AbortSignal;
 }
 
 interface PrepareLocalEditorEditSessionOptions {
@@ -73,49 +77,66 @@ export async function prepareLocalEditorEditSession(
       imagePath: source.filePath,
       kind: source.kind,
       originalPath: source.filePath,
+      status: "ready",
     };
   }
 
-  const { mkdir, mkdtemp, copyFile } = await getNodeBuiltin<typeof import("node:fs/promises")>("node:fs/promises");
+  const { mkdir, mkdtemp, copyFile, rm } = await getNodeBuiltin<typeof import("node:fs/promises")>("node:fs/promises");
   const { basename, join } = await getNodeBuiltin<typeof import("node:path")>("node:path");
   const tempRoot = options.tempDir || join((await getNodeBuiltin<typeof import("node:os")>("node:os")).tmpdir(), "siyuan-image-quickedit");
   await mkdir(tempRoot, { recursive: true });
 
   const tempDirPath = await mkdtemp(join(tempRoot, "edit-"));
   const tempPath = join(tempDirPath, basename(source.filePath));
-  await copyFile(source.filePath, tempPath);
+  try {
+    await copyFile(source.filePath, tempPath);
+  }
+  catch (error) {
+    // 拷贝失败时清理刚创建的临时目录，防止孤儿目录泄漏
+    await rm(tempDirPath, { force: true, recursive: true }).catch(() => {});
+    throw error;
+  }
 
   return {
     imagePath: tempPath,
     kind: source.kind,
     originalPath: source.filePath,
+    status: "ready",
     tempDirPath,
     tempPath,
   };
 }
 
 export async function commitLocalEditorEditSession(session: LocalEditorEditSession): Promise<void> {
+  if (session.status !== "ready") {
+    throw new Error(`本地编辑会话当前状态（${session.status}）不允许提交修改。`);
+  }
+
   if (session.kind === "workspace-asset" && session.tempPath) {
     const { copyFile } = await getNodeBuiltin<typeof import("node:fs/promises")>("node:fs/promises");
     await copyFile(session.tempPath, session.originalPath);
   }
 
+  session.status = "committed";
   await cleanupLocalEditorEditSession(session);
 }
 
 export async function cleanupLocalEditorEditSession(session: LocalEditorEditSession): Promise<void> {
-  if (!session.tempDirPath) {
+  if (session.status === "cleaned") {
     return;
   }
 
-  const { rm } = await getNodeBuiltin<typeof import("node:fs/promises")>("node:fs/promises");
-  await rm(session.tempDirPath, {
-    force: true,
-    recursive: true,
-  });
+  if (session.tempDirPath) {
+    const { rm } = await getNodeBuiltin<typeof import("node:fs/promises")>("node:fs/promises");
+    await rm(session.tempDirPath, {
+      force: true,
+      recursive: true,
+    });
+  }
 
   delete session.tempDirPath;
   delete session.tempPath;
+  session.status = "cleaned";
 }
 
 export function removeCacheBustingSearchParam(imageSrc: string): string {
@@ -143,6 +164,10 @@ export async function createEditedImagePreviewUrl(imageSrc: string): Promise<str
 }
 
 export async function openLocalEditorAndWait(options: LaunchLocalEditorOptions): Promise<void> {
+  if (options.signal?.aborted) {
+    throw new Error("本地编辑已取消。");
+  }
+
   const nodeRequire = getNodeRequire();
   if (!nodeRequire) {
     throw new Error("当前环境无法调用本地编辑器。");
@@ -157,15 +182,35 @@ export async function openLocalEditorAndWait(options: LaunchLocalEditorOptions):
       windowsHide: true,
     });
 
-    child.once("error", reject);
-    child.once("close", (code) => {
+    const cleanupListeners = () => {
+      child.off("error", onError);
+      child.off("close", onClose);
+      options.signal?.removeEventListener("abort", onAbort);
+    };
+
+    const onError = (error: Error) => {
+      cleanupListeners();
+      reject(error);
+    };
+
+    const onClose = (code: number | null) => {
+      cleanupListeners();
       if (code && code !== 0) {
         reject(new Error(`本地编辑器退出异常，退出码：${code}`));
         return;
       }
 
       resolve();
-    });
+    };
+
+    const onAbort = () => {
+      cleanupListeners();
+      reject(new Error("本地编辑已取消。"));
+    };
+
+    child.once("error", onError);
+    child.once("close", onClose);
+    options.signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 

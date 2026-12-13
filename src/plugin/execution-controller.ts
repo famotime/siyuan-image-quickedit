@@ -223,6 +223,7 @@ export class ExecutionController {
         await openLocalEditorAndWait({
           editorPath,
           imagePath: editSession.imagePath,
+          signal: this.activeAbortController?.signal,
         });
         this.throwIfAborted();
         await this.delay(LOCAL_EDITOR_REFRESH_DELAY_MS);

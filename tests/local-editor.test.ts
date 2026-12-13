@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { expect, test } from "vitest";
@@ -98,13 +98,33 @@ test("workspace assets are edited through a temporary copy and written back afte
   });
 
   expect(session.imagePath).not.toBe(workspaceFile);
+  expect(session.status).toBe("ready");
   expect(await readFile(session.imagePath, "utf8")).toBe("original-image");
 
   await writeFile(session.imagePath, "edited-image");
   await commitLocalEditorEditSession(session);
 
+  expect(session.status).toBe("cleaned");
   expect(await readFile(workspaceFile, "utf8")).toBe("edited-image");
   await expect(stat(session.imagePath)).rejects.toThrow();
+  await expect(commitLocalEditorEditSession(session)).rejects.toThrow("不允许提交修改");
+});
+
+test("prepareLocalEditorEditSession cleans up created temp directory if copying source file fails", async () => {
+  const workspaceRoot = await mkdtemp(join(tmpdir(), "siyuan-image-quickedit-fail-"));
+  tempDirectories.push(workspaceRoot);
+  const editorTempRoot = join(workspaceRoot, "editor-temp");
+  const missingSource = resolveLocalEditorImageSource("/assets/missing.png", {
+    dataDir: join(workspaceRoot, "data"),
+    origin: "http://127.0.0.1:6806",
+  });
+
+  await expect(prepareLocalEditorEditSession(missingSource, {
+    tempDir: editorTempRoot,
+  })).rejects.toThrow();
+
+  const entries = await readdir(editorTempRoot);
+  expect(entries).toHaveLength(0);
 });
 
 test("external file images keep editing the original file path", async () => {
