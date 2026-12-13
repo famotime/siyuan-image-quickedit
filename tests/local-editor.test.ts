@@ -183,5 +183,47 @@ test("createLocalEditorPreviewRefresher updates matching images and revokes trac
 
   refresher.dispose();
   expect(revokeObjectURL).toHaveBeenCalledTimes(2);
+  expect(await refresher.refreshEditedImages(
+    "D:\\SiYuan\\workspace\\data\\assets\\demo.png",
+    "D:\\SiYuan\\workspace\\data",
+  )).toBe(0);
+  document.body.innerHTML = "";
+});
+
+test("createLocalEditorPreviewRefresher deduplicates same-src requests, refcounts shared blobs, and prunes detached nodes", async () => {
+  const revokeObjectURL = vi.fn();
+  Object.defineProperty(URL, "revokeObjectURL", {
+    configurable: true,
+    value: revokeObjectURL,
+  });
+
+  document.body.innerHTML = `
+    <div class="protyle-wysiwyg">
+      <div data-node-id="img-1"><img src="/assets/demo.png" data-src="/assets/demo.png"></div>
+      <div data-node-id="img-2"><img src="/assets/demo.png" data-src="/assets/demo.png"></div>
+    </div>
+  `;
+
+  const createPreviewUrl = vi.fn(async () => "blob:http://127.0.0.1:6806/shared-blob");
+  const refresher = createLocalEditorPreviewRefresher({ createPreviewUrl });
+
+  const count = await refresher.refreshEditedImages(
+    "D:\\SiYuan\\workspace\\data\\assets\\demo.png",
+    "D:\\SiYuan\\workspace\\data",
+  );
+  expect(count).toBe(2);
+  expect(createPreviewUrl).toHaveBeenCalledTimes(1);
+
+  // 移除其中一个节点并触发新一轮刷新：未移除节点仍在使用 shared-blob，不应提前 revoke
+  document.querySelector('[data-node-id="img-1"]')?.remove();
+  createPreviewUrl.mockResolvedValueOnce("blob:http://127.0.0.1:6806/next-blob");
+  await refresher.refreshEditedImages(
+    "D:\\SiYuan\\workspace\\data\\assets\\other.png",
+    "D:\\SiYuan\\workspace\\data",
+  );
+  expect(revokeObjectURL).not.toHaveBeenCalled();
+
+  refresher.dispose();
+  expect(revokeObjectURL).toHaveBeenCalledWith("blob:http://127.0.0.1:6806/shared-blob");
   document.body.innerHTML = "";
 });

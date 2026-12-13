@@ -29,12 +29,46 @@ export function createLocalEditorPreviewRefresher(
   options: LocalEditorPreviewRefresherOptions = {},
 ): LocalEditorPreviewRefresher {
   const trackedPreviewUrls = new Map<HTMLImageElement, string>();
+  const blobUrlRefCounts = new Map<string, number>();
+  let disposed = false;
+
+  const retainPreviewUrl = (previewUrl: string): void => {
+    if (!previewUrl.startsWith("blob:")) {
+      return;
+    }
+
+    blobUrlRefCounts.set(previewUrl, (blobUrlRefCounts.get(previewUrl) ?? 0) + 1);
+  };
+
+  const releasePreviewUrl = (previewUrl: string | undefined): void => {
+    if (!previewUrl || !previewUrl.startsWith("blob:")) {
+      return;
+    }
+
+    const nextCount = (blobUrlRefCounts.get(previewUrl) ?? 0) - 1;
+    if (nextCount > 0) {
+      blobUrlRefCounts.set(previewUrl, nextCount);
+      return;
+    }
+
+    blobUrlRefCounts.delete(previewUrl);
+    URL.revokeObjectURL(previewUrl);
+  };
+
+  const pruneDisconnectedElements = (): void => {
+    for (const [imageElement, previewUrl] of trackedPreviewUrls.entries()) {
+      if (!imageElement.isConnected) {
+        trackedPreviewUrls.delete(imageElement);
+        releasePreviewUrl(previewUrl);
+      }
+    }
+  };
 
   const replacePreviewUrl = (imageElement: HTMLImageElement, previewUrl: string): void => {
     const currentPreviewUrl = trackedPreviewUrls.get(imageElement);
-    if (currentPreviewUrl?.startsWith("blob:")) {
-      URL.revokeObjectURL(currentPreviewUrl);
-    }
+    // 先释放旧引用再保留新引用，确保单元素重载相同 URL 字符串时也能触发旧引用回收
+    releasePreviewUrl(currentPreviewUrl);
+    retainPreviewUrl(previewUrl);
 
     trackedPreviewUrls.set(imageElement, previewUrl);
     imageElement.removeAttribute("src");
@@ -43,20 +77,35 @@ export function createLocalEditorPreviewRefresher(
 
   return {
     dispose: () => {
+      if (disposed) {
+        return;
+      }
+
+      disposed = true;
       for (const previewUrl of trackedPreviewUrls.values()) {
-        if (previewUrl.startsWith("blob:")) {
-          URL.revokeObjectURL(previewUrl);
-        }
+        releasePreviewUrl(previewUrl);
       }
       trackedPreviewUrls.clear();
+      blobUrlRefCounts.clear();
     },
 
     refreshEditedImages: async (editedImagePath: string, dataDir: string): Promise<number> => {
+      if (disposed) {
+        return 0;
+      }
+
+      pruneDisconnectedElements();
+
       const imageElements = Array.from(document.querySelectorAll<HTMLImageElement>(".protyle-wysiwyg img"));
       const createPreviewUrl = options.createPreviewUrl ?? createEditedImagePreviewUrl;
+      const pendingPreviewBySrc = new Map<string, Promise<string>>();
       let refreshedCount = 0;
 
       for (const imageElement of imageElements) {
+        if (disposed) {
+          break;
+        }
+
         const stableSrc = getStableImageSrc(imageElement);
         if (!stableSrc) {
           continue;
@@ -75,7 +124,20 @@ export function createLocalEditorPreviewRefresher(
           continue;
         }
 
-        const previewUrl = await createPreviewUrl(stableSrc);
+        let previewPromise = pendingPreviewBySrc.get(stableSrc);
+        if (!previewPromise) {
+          previewPromise = createPreviewUrl(stableSrc);
+          pendingPreviewBySrc.set(stableSrc, previewPromise);
+        }
+
+        const previewUrl = await previewPromise;
+        if (disposed) {
+          if (previewUrl.startsWith("blob:") && !blobUrlRefCounts.has(previewUrl)) {
+            URL.revokeObjectURL(previewUrl);
+          }
+          break;
+        }
+
         replacePreviewUrl(imageElement, previewUrl);
         imageElement.dataset.src = stableSrc;
 
