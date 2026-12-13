@@ -30,6 +30,12 @@ import {
 } from "@/services/image-workflow.ts";
 
 const IMAGE_INFO_MESSAGE_ID = "siyuan-image-quickedit-image-info";
+const MAX_IMAGE_INFO_CACHE_SIZE = 100;
+
+type DocumentTargetsState =
+  | { status: "idle" }
+  | { promise: Promise<ImageTarget[]>; status: "loading" }
+  | { status: "ready"; targets: ImageTarget[] };
 
 export interface MenuControllerDeps {
   confirm?: typeof defaultConfirm;
@@ -40,8 +46,50 @@ export interface MenuControllerDeps {
 
 export class MenuController {
   private readonly imageInfoCache = new Map<string, string>();
+  private activeImageMenuSeq = 0;
+  private disposed = false;
 
   constructor(private readonly deps: MenuControllerDeps) {}
+
+  public invalidateImageInfoCache(): void {
+    this.imageInfoCache.clear();
+  }
+
+  public dispose(): void {
+    this.disposed = true;
+    this.activeImageMenuSeq += 1;
+    this.imageInfoCache.clear();
+  }
+
+  private getCachedImageInfo(cacheKey: string): string | undefined {
+    const cached = this.imageInfoCache.get(cacheKey);
+    if (cached === undefined) {
+      return undefined;
+    }
+
+    // 刷新 LRU 顺序
+    this.imageInfoCache.delete(cacheKey);
+    this.imageInfoCache.set(cacheKey, cached);
+    return cached;
+  }
+
+  private setCachedImageInfo(cacheKey: string, imageInfo: string): void {
+    if (this.disposed) {
+      return;
+    }
+
+    if (this.imageInfoCache.has(cacheKey)) {
+      this.imageInfoCache.delete(cacheKey);
+    }
+    else if (this.imageInfoCache.size >= MAX_IMAGE_INFO_CACHE_SIZE) {
+      const oldestKey = this.imageInfoCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.imageInfoCache.delete(oldestKey);
+      }
+    }
+
+    this.imageInfoCache.set(cacheKey, imageInfo);
+  }
 
   private confirmFn(...args: Parameters<typeof defaultConfirm>): ReturnType<typeof defaultConfirm> {
     return (this.deps.confirm ?? defaultConfirm)(...args);
@@ -97,30 +145,32 @@ export class MenuController {
       return;
     }
 
-    // 缓存本次菜单打开周期的 targets Promise，供信息水合与后续命令点击复用
-    let cachedTargetsPromise: Promise<ImageTarget[]> | null = null;
-    let resolvedTargets: ImageTarget[] | null = null;
+    // 显式状态机管理本次菜单打开周期的文档目标采集（idle -> loading -> ready，失败回退 idle 允许点击重试）
+    let targetsState: DocumentTargetsState = docId
+      ? { status: "idle" }
+      : { status: "ready", targets: domTargets };
 
     const getTargets = (): Promise<ImageTarget[]> => {
-      if (resolvedTargets) {
-        return Promise.resolve(resolvedTargets);
+      if (targetsState.status === "ready") {
+        return Promise.resolve(targetsState.targets);
       }
-      if (!cachedTargetsPromise) {
-        cachedTargetsPromise = (docId
-          ? collectImageTargetsByDocId(docId)
-              .then((targets) => {
-                resolvedTargets = targets;
-                return targets;
-              })
-              .catch((error) => {
-                console.error("[siyuan-image-quickedit] Failed to collect image targets by docId", error);
-                resolvedTargets = domTargets;
-                return domTargets;
-              })
-          : Promise.resolve(domTargets)
-        );
+      if (targetsState.status === "loading") {
+        return targetsState.promise;
       }
-      return cachedTargetsPromise;
+
+      const loadPromise = collectImageTargetsByDocId(docId as string)
+        .then((targets) => {
+          targetsState = { status: "ready", targets };
+          return targets;
+        })
+        .catch((error) => {
+          console.error("[siyuan-image-quickedit] Failed to collect image targets by docId", error);
+          targetsState = { status: "idle" };
+          return domTargets;
+        });
+
+      targetsState = { promise: loadPromise, status: "loading" };
+      return loadPromise;
     };
 
     const summaryLabel = buildDocumentImageSummaryLabel({
@@ -190,16 +240,17 @@ export class MenuController {
       onMergeSuperBlockImages?: () => void;
     },
   ): void {
-    if (!target) {
+    if (!target || this.disposed) {
       return;
     }
 
+    const menuSessionSeq = ++this.activeImageMenuSeq;
     const settings = this.deps.getSettings();
     const enabledCommands = getEnabledCommandIds(settings.imageMenuCommands);
     const cacheKey = `${target.blockId}|${target.src}`;
     const submenu = buildImageQuickEditSubmenuItems({
       commandIds: enabledCommands,
-      imageInfoLabel: this.imageInfoCache.get(cacheKey) || "读取图片信息中...",
+      imageInfoLabel: this.getCachedImageInfo(cacheKey) || "读取图片信息中...",
       onAddImageBorder: settings.showAddImageBorderMenuItem
         ? () => {
             void this.deps.execution.launchExclusive(async () =>
@@ -232,7 +283,7 @@ export class MenuController {
       submenu,
     });
 
-    void this.hydrateImageInfo(cacheKey, target, infoItem);
+    void this.hydrateImageInfo(cacheKey, target, infoItem, menuSessionSeq);
   }
 
   private syncInfoItemElement(infoItem: { element?: HTMLElement; label?: string }): void {
@@ -246,10 +297,19 @@ export class MenuController {
     cacheKey: string,
     target: ImageTarget,
     infoItem: { element?: HTMLElement; label?: string },
+    menuSessionSeq: number,
   ): Promise<void> {
     try {
       const imageInfo = await buildImageInfoForTarget(target);
-      this.imageInfoCache.set(cacheKey, imageInfo);
+      if (this.disposed) {
+        return;
+      }
+
+      this.setCachedImageInfo(cacheKey, imageInfo);
+      if (menuSessionSeq !== this.activeImageMenuSeq) {
+        return;
+      }
+
       infoItem.label = imageInfo;
       this.syncInfoItemElement(infoItem);
       notifyImageInfo({
@@ -259,7 +319,9 @@ export class MenuController {
       });
     }
     catch (error) {
-      console.error("[siyuan-image-quickedit] Failed to inspect image info", error);
+      if (!this.disposed) {
+        console.error("[siyuan-image-quickedit] Failed to inspect image info", error);
+      }
     }
   }
 
@@ -276,6 +338,10 @@ export class MenuController {
       fetchTargets,
       fetchAssetBytes,
     ]);
+
+    if (this.disposed) {
+      return;
+    }
 
     const targets = targetsResult.status === "fulfilled"
       ? targetsResult.value

@@ -31,6 +31,7 @@ export default class SiyuanImageQuickEditPlugin extends Plugin {
 
   private readonly executionController = new ExecutionController({
     getSettings: () => this.settings,
+    onContentMutated: () => this.menuController.invalidateImageInfoCache(),
   });
 
   private readonly menuController = new MenuController({
@@ -75,6 +76,7 @@ export default class SiyuanImageQuickEditPlugin extends Plugin {
     this.eventBus.off("open-menu-image", this.onImageMenu);
     this.eventBus.off("click-blockicon", this.onBlockIcon);
     this.eventBus.off("click-editortitleicon", this.onEditorTitleIcon);
+    this.menuController.dispose();
     this.executionController.dispose();
   }
 

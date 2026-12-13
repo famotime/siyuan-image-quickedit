@@ -277,3 +277,63 @@ test("PowerButtonsController rejects invocations after ExecutionController is di
     ok: false,
   });
 });
+
+test("MenuController invalidates image info cache and suppresses stale hydration notifications", async () => {
+  const workflow = await import("../src/services/image-workflow.ts");
+  let resolveFirst!: (val: string) => void;
+  let resolveSecond!: (val: string) => void;
+  vi.spyOn(workflow, "buildImageInfoForTarget")
+    .mockImplementationOnce(() => new Promise((resolve) => {
+      resolveFirst = resolve;
+    }))
+    .mockImplementationOnce(() => new Promise((resolve) => {
+      resolveSecond = resolve;
+    }));
+
+  const showMessage = vi.fn();
+  const execution = new ExecutionController({
+    getSettings: () => mergeSettings({ showImageInfoNotification: true }),
+    showMessage,
+  });
+  const menuController = new MenuController({
+    confirm: vi.fn(),
+    execution,
+    getSettings: () => mergeSettings({ showImageInfoNotification: true }),
+    showMessage,
+  });
+
+  const img1 = document.createElement("img");
+  img1.src = "/assets/one.png";
+  const block1 = document.createElement("div");
+  block1.dataset.nodeId = "b-1";
+  block1.appendChild(img1);
+
+  const img2 = document.createElement("img");
+  img2.src = "/assets/two.png";
+  const block2 = document.createElement("div");
+  block2.dataset.nodeId = "b-2";
+  block2.appendChild(img2);
+
+  const addItem1 = vi.fn();
+  const addItem2 = vi.fn();
+  menuController.decorateImageMenu({ element: img1, menu: { addItem: addItem1 } as any });
+  menuController.decorateImageMenu({ element: img2, menu: { addItem: addItem2 } as any });
+
+  // 第一个菜单的异步探针较晚返回，不应覆盖第二个菜单的 label 或通知
+  resolveSecond("PNG，200 B");
+  await Promise.resolve();
+  await Promise.resolve();
+
+  resolveFirst("PNG，100 B");
+  await Promise.resolve();
+  await Promise.resolve();
+
+  expect(addItem2.mock.calls[0][0].submenu[0].label).toBe("PNG，200 B");
+  expect(addItem1.mock.calls[0][0].submenu[0].label).toBe("读取图片信息中...");
+
+  // 缓存失效后再次打开菜单应回到占位文本
+  menuController.invalidateImageInfoCache();
+  const addItem3 = vi.fn();
+  menuController.decorateImageMenu({ element: img2, menu: { addItem: addItem3 } as any });
+  expect(addItem3.mock.calls[0][0].submenu[0].label).toBe("读取图片信息中...");
+});
